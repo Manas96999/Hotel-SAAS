@@ -16,10 +16,9 @@ import {
   Layers, Users, Bell, BellOff, RefreshCw, ChevronRight, 
   Sparkles, ArrowLeft, CheckCircle2, ShieldCheck, Utensils, 
   ShoppingBag, Bike, Coffee, Flame, AlertCircle, FileText,
-  Lock, KeyRound, Shield, ExternalLink, Settings, Eye, Pencil
+  Lock, KeyRound, Shield, ExternalLink, Settings, Eye
 } from "lucide-react";
 import toast from "react-hot-toast";
-import { BRAND } from "@/lib/brand";
 import { DEFAULT_MENU_ITEMS } from "@/lib/defaultMenu";
 import { TableSection, DEFAULT_TABLE_SECTIONS, compareTableCodes, extractAllTableNumbers, formatPosTableLabel, getSectionNameForTable, normalizeTableCodeForSection } from "@/lib/tableConfig";
 import { openWhatsApp, formatBillWhatsAppMessage } from "@/lib/whatsapp";
@@ -94,12 +93,9 @@ function getSettledOrderFinancials(ord: any) {
     netSubtotal,
     gst,
     serviceCharge,
-    acCharge: Number(sInfo?.ac_charge ?? 0),
     grandTotal,
     splitCash: sInfo?.split_cash,
-    splitUpi: sInfo?.split_upi,
-    invoiceNo: sInfo?.invoice_no,
-    billSessionId: sInfo?.bill_session_id,
+    splitUpi: sInfo?.split_upi
   };
 }
 
@@ -123,12 +119,10 @@ export default function PetpoojaPOSPage() {
   const [orders, setOrders] = useState<any[]>([]);
   const [settledOrders, setSettledOrders] = useState<any[]>([]);
   const [menuItems, setMenuItems] = useState<any[]>(
-    BRAND.useSampleMenu
-      ? DEFAULT_MENU_ITEMS.map((item: any) => ({
-          ...item,
-          short_code: item.short_code || generateShortCode(item.name),
-        }))
-      : []
+    DEFAULT_MENU_ITEMS.map((item: any) => ({
+      ...item,
+      short_code: item.short_code || generateShortCode(item.name),
+    }))
   );
   const [loading, setLoading] = useState(true);
 
@@ -186,40 +180,6 @@ export default function PetpoojaPOSPage() {
   const [dueName, setDueName] = useState("");
   const [duePhone, setDuePhone] = useState("");
   const [duePaidAmount, setDuePaidAmount] = useState("0");
-  const [editBillModal, setEditBillModal] = useState<{
-    isOpen: boolean;
-    ord: any | null;
-    items: Array<{ id: string; name: string; price: number; qty: number; ignore_discount?: boolean }>;
-    discount: number;
-    acCharge: boolean;
-    serviceCharge: boolean;
-    paymentMethod: 'CASH' | 'UPI' | 'SWIGGY' | 'ZOMATO' | 'SPLIT';
-    splitCash: number;
-    search: string;
-    saving: boolean;
-  }>({
-    isOpen: false,
-    ord: null,
-    items: [],
-    discount: 0,
-    acCharge: false,
-    serviceCharge: false,
-    paymentMethod: 'CASH',
-    splitCash: 0,
-    search: '',
-    saving: false,
-  });
-
-  // Tracks pending qty/cancel modifications per table for manual MODIFIED/UPDATED KOT printing
-  const [pendingKotMods, setPendingKotMods] = useState<
-    Record<
-      string,
-      {
-        orderNumber: string | number;
-        changes: Record<string, { name: string; price: number; oldQty: number; newQty: number; note?: string }>;
-      }
-    >
-  >({});
 
   // Manager PIN Security Modal for Admin Back-Office
   const [isAdminPinModalOpen, setIsAdminPinModalOpen] = useState(false);
@@ -369,7 +329,6 @@ export default function PetpoojaPOSPage() {
         name: String(item.name || "Dish"),
         qty: Number(item.qty || 1),
         price: Number(item.price || 0),
-        note: item.note ? String(item.note).trim() : undefined,
       }));
 
     if (foodItems.length === 0) return;
@@ -434,7 +393,7 @@ export default function PetpoojaPOSPage() {
                   audioRef.current.play().catch(() => {});
                   toast(`Table ${o.table_number} requested the Bill!`, {
                     icon: "🔔",
-                    duration: 1000,
+                    duration: 5000,
                     style: { background: "#ea580c", color: "#fff", fontWeight: "bold" }
                   });
                 }
@@ -455,42 +414,19 @@ export default function PetpoojaPOSPage() {
   const fetchSettledOrders = async () => {
     try {
       const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0); // only today's settled bills (keeps the poll light)
-      let shiftCutoff: Date | null = null;
-      try {
-        const bRes = await fetch('/api/billing-settings', { cache: 'no-store' });
-        if (bRes.ok) {
-          const bJson = await bRes.json();
-          if (bJson?.shiftState?.active_shift_start) {
-            const parsed = new Date(bJson.shiftState.active_shift_start);
-            if (Number.isFinite(parsed.getTime())) shiftCutoff = parsed;
-          }
-        }
-      } catch {}
-      const effectiveFrom = shiftCutoff && shiftCutoff > dayStart ? shiftCutoff : dayStart;
-      const res = await fetch(`/api/orders?status=completed&limit=500&from=${encodeURIComponent(effectiveFrom.toISOString())}`, { cache: 'no-store' });
+      const res = await fetch(`/api/orders?status=completed&limit=500&from=${encodeURIComponent(dayStart.toISOString())}`, { cache: 'no-store' });
       if (res.ok) {
         const json = await res.json();
         if (json.success && Array.isArray(json.orders)) {
-          const bySession = new Map<string, any>();
-          for (const o of json.orders) {
-            const fin = getSettledOrderFinancials(o);
-            if (shiftCutoff && new Date(fin.settledTime || o.created_at) <= shiftCutoff) continue;
-            const sessionKey = fin.billSessionId
-              ? `SESSION::${fin.billSessionId}`
-              : `ORDER::${o.table_number}::${fin.grandTotal}::${new Date(fin.settledTime).toISOString().slice(0, 16)}`;
-            const existing = bySession.get(sessionKey);
-            if (!existing) {
-              bySession.set(sessionKey, {
-                ...o,
-                allOrders: [o],
-                orderIds: [o.id],
-              });
-            } else {
-              existing.allOrders.push(o);
-              if (!existing.orderIds.includes(o.id)) existing.orderIds.push(o.id);
-            }
-          }
-          setSettledOrders(Array.from(bySession.values()));
+          const seen = new Set<string>();
+          const deduped = json.orders.filter((o: any) => {
+            const gTot = getSettledOrderFinancials(o).grandTotal;
+            const key = `${o.table_number}::${gTot}`;
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+          });
+          setSettledOrders(deduped);
         }
       }
     } catch {}
@@ -531,7 +467,7 @@ export default function PetpoojaPOSPage() {
     } catch {}
 
     // Resilient fallback to complete default menu
-    if (BRAND.useSampleMenu && DEFAULT_MENU_ITEMS && DEFAULT_MENU_ITEMS.length > 0) {
+    if (DEFAULT_MENU_ITEMS && DEFAULT_MENU_ITEMS.length > 0) {
       const formatted = DEFAULT_MENU_ITEMS.map((d: any) => ({
         id: String(d.id),
         name: d.name,
@@ -763,19 +699,12 @@ export default function PetpoojaPOSPage() {
     items: any[],
     notes: string,
     captain: string,
-    kotType: "normal" | "running" | "modified" = "normal",
   ) => {
-    const kotItems = (items || []).map((cartItem: any) => {
-      const resolvedNote = String(cartItem.item?.note || cartItem.note || "").trim();
-      return {
-        name: String(cartItem.item?.name || cartItem.name || "Item"),
-        qty: Number(cartItem.qty ?? 1),
-        price: Number(cartItem.item?.price ?? cartItem.price ?? 0),
-        note: resolvedNote || undefined,
-        oldQty: cartItem.oldQty !== undefined ? Number(cartItem.oldQty) : undefined,
-        modified: Boolean(cartItem.modified),
-      };
-    });
+    const kotItems = (items || []).map((cartItem: any) => ({
+      name: String(cartItem.item?.name || cartItem.name || "Item"),
+      qty: Number(cartItem.qty || 1),
+      price: Number(cartItem.item?.price ?? cartItem.price ?? 0),
+    }));
 
     await dispatchKitchenKotPrint(
       {
@@ -786,172 +715,17 @@ export default function PetpoojaPOSPage() {
         captain,
         timestamp: new Date().toISOString(),
         returnPath: "/pos",
-        kotType,
       },
       "kot",
       orderId,
     );
   };
 
-  const mergeRunningOrderItems = (ordersList: any[]) => {
-    const merged = new Map<
-      string,
-      {
-        name: string;
-        price: number;
-        qty: number;
-        note?: string;
-        lastOrdId: number;
-        lastOrdStatus: string;
-        lastOrdNumber: string | number;
-        lastItemId: string;
-        lastItemQty: number;
-      }
-    >();
-    for (const ord of ordersList || []) {
-      let items: any[] = [];
-      try { items = typeof ord.items === "string" ? JSON.parse(ord.items) : ord.items; } catch {}
-      if (!Array.isArray(items)) continue;
-      for (const it of items) {
-        if (it.id === "NOTE") continue;
-        const name = String(it.name || "Item");
-        const price = Number(it.price || 0);
-        const qty = Number(it.qty || 1);
-        const note = it.note ? String(it.note) : "";
-        const key = `${name}::${price}`;
-        const existing = merged.get(key);
-        if (existing) {
-          existing.qty += qty;
-          if (note) existing.note = existing.note ? `${existing.note}, ${note}` : note;
-          existing.lastOrdId = ord.id;
-          existing.lastOrdStatus = ord.status;
-          existing.lastOrdNumber = ord.order_number;
-          existing.lastItemId = String(it.id);
-          existing.lastItemQty = qty;
-        } else {
-          merged.set(key, {
-            name,
-            price,
-            qty,
-            note,
-            lastOrdId: ord.id,
-            lastOrdStatus: ord.status,
-            lastOrdNumber: ord.order_number,
-            lastItemId: String(it.id),
-            lastItemQty: qty,
-          });
-        }
-      }
-    }
-    return Array.from(merged.values());
-  };
-
-  const handlePrintModifiedKot = async (
-    tableNumber: string,
-    ordersList: any[],
-    mergedItems: Array<{ name: string; price: number; qty: number; note?: string }>,
-  ) => {
-    const pending = pendingKotMods[tableNumber];
-    const changes = pending?.changes || {};
-    const seenKeys = new Set<string>();
-
-    const kotItems = mergedItems.map((it) => {
-      const key = `${it.name}::${it.price}`;
-      seenKeys.add(key);
-      const ch = changes[key];
-      if (ch && ch.oldQty !== ch.newQty) {
-        return {
-          name: it.name,
-          qty: ch.newQty,
-          price: it.price,
-          note: ch.note || it.note || undefined,
-          oldQty: ch.oldQty,
-          modified: true,
-        };
-      }
-      return {
-        name: it.name,
-        qty: it.qty,
-        price: it.price,
-        note: it.note || undefined,
-      };
-    });
-
-    for (const [key, ch] of Object.entries(changes)) {
-      if (!seenKeys.has(key) && (ch.newQty === 0 || ch.oldQty !== ch.newQty)) {
-        kotItems.push({
-          name: ch.name,
-          qty: ch.newQty,
-          price: ch.price,
-          note: ch.note || undefined,
-          oldQty: ch.oldQty,
-          modified: true,
-        });
-      }
-    }
-
-    if (kotItems.length === 0) {
-      return toast.error("No items to print on Modified KOT");
-    }
-
-    const orderNum =
-      pending?.orderNumber ||
-      ordersList[ordersList.length - 1]?.order_number ||
-      ordersList[0]?.order_number ||
-      "-";
-    const captainName = ordersList[ordersList.length - 1]?.captain_name || selectedCaptain || "";
-
-    await printKOTSlip(
-      tableNumber,
-      orderNum,
-      `MOD-${tableNumber}-${Date.now()}`,
-      kotItems,
-      "",
-      captainName,
-      "modified",
-    );
-
-    setPendingKotMods((prev) => {
-      const next = { ...prev };
-      delete next[tableNumber];
-      return next;
-    });
-    toast.success("Modified KOT printed!");
-  };
-
-  const handleBackFromTable = async (clearCart = false) => {
-    const tbl = selectedTable;
-    if (tbl && Object.keys(pendingKotMods[tbl]?.changes || {}).length > 0) {
-      const ordersList = tableGroups[tbl]?.orders || [];
-      const mergedItems = mergeRunningOrderItems(ordersList);
-      await handlePrintModifiedKot(tbl, ordersList, mergedItems);
-    }
-    if (clearCart) setCart({});
-    setSelectedTable(null);
-    if (activeView === 'quick_bill') setActiveView('tables');
-  };
-
   // 1. PUNCH KOT (Saves to Kitchen via secure backend API & alerts speech engine)
-  const punchKotOrder = async (opts?: { skipPrint?: boolean; skipBillPrint?: boolean; deferClearTable?: boolean }): Promise<{ id: number; order: any } | null> => {
-    if (!selectedTable) return null;
-    if (cartItems.length === 0) {
-      toast.error("Please add at least 1 dish to punch KOT");
-      return null;
-    }
-    if (isPunching) return null;
-
-    const skipPrint = opts?.skipPrint === true;
-    const isRunningTable = Boolean(activeGroup && activeGroup.orders.length > 0);
-    const isParcelOrder =
-      activeView === 'quick_bill' ||
-      Boolean(selectedTable && /^(Takeaway|Swiggy|Zomato)/i.test(selectedTable));
-    const snapOrders = activeGroup ? [...activeGroup.orders] : [];
-    const snapSubtotal = combinedSubtotal;
-    const snapDiscount = calculatedDiscount;
-    const snapGst = gst;
-    const snapServiceCharge = serviceCharge;
-    const snapGrandTotal = grandTotal;
-    const targetTable = selectedTable;
+  const handlePunchKOT = async (skipPrint: boolean | any = false) => {
+    if (!selectedTable) return;
+    if (cartItems.length === 0) return toast.error("Please add at least 1 dish to punch KOT");
+    if (isPunching) return;
 
     setIsPunching(true);
 
@@ -961,8 +735,7 @@ export default function PetpoojaPOSPage() {
       price: c.item.price,
       qty: c.qty,
       image: null,
-      ignore_discount: c.item.ignore_discount === true,
-      ...(c.item?.note && String(c.item.note).trim() ? { note: String(c.item.note).trim() } : {}),
+      ignore_discount: c.item.ignore_discount === true
     }));
 
     if (cookingNotes.trim()) {
@@ -978,7 +751,7 @@ export default function PetpoojaPOSPage() {
 
     let posKotIntentKey: string | null = null;
     try {
-      const orderBody = { table_number: targetTable, items: formattedItems };
+      const orderBody = { table_number: selectedTable, items: formattedItems };
       const idemKey = newKey();
       posKotIntentKey = idemKey;
       registerPosKotIntent(idemKey);
@@ -995,7 +768,7 @@ export default function PetpoojaPOSPage() {
           clearPosKotIntent(idemKey);
           posKotIntentKey = null;
           enqueueOrder(idemKey, orderBody);
-          toast("Offline — order saved on this device, will reach the kitchen automatically", { icon: "📶", duration: 1000 });
+          toast("Offline — order saved on this device, will reach the kitchen automatically", { icon: "📶", duration: 5000 });
           setCart({});
           setCookingNotes("");
           return null;
@@ -1012,34 +785,19 @@ export default function PetpoojaPOSPage() {
 
       toast.success(`KOT #${orderNumber} Dispatched to Kitchen!`, {
         icon: "🔥",
-        duration: 1000
+        duration: 3500
       });
 
       if (data.order?.id !== undefined && data.order?.id !== null) {
-        if (!skipPrint) {
+        if (skipPrint !== true) {
           await printKOTSlip(
-            targetTable,
+            selectedTable,
             orderNumber,
             data.order.id,
             cartItems,
             cookingNotes,
             selectedCaptain,
-            isRunningTable ? "running" : "normal",
           );
-
-          // In POS Takeaway / Online (parcel), immediately print the Bill back-to-back after KOT
-          if (isParcelOrder && !opts?.skipBillPrint) {
-            const billOrders = [...snapOrders, data.order];
-            await printOfficialInvoice(
-              targetTable,
-              billOrders,
-              snapSubtotal,
-              snapDiscount,
-              snapGst,
-              snapServiceCharge,
-              snapGrandTotal,
-            );
-          }
         }
         clearPosKotIntent(idemKey);
         posKotIntentKey = null;
@@ -1049,15 +807,13 @@ export default function PetpoojaPOSPage() {
         console.error("POS order response did not include an id; KOT print was skipped for deduplication safety.");
       }
 
-      // Reset cart and return to tables view (unless caller settles immediately after)
+      // Reset cart and return to tables view
       setCart({});
       setCookingNotes("");
       fetchOrders();
-      if (!opts?.deferClearTable) {
-        setSelectedTable(null);
-        setActiveView('tables');
-      }
-      return data.order?.id ? { id: data.order.id, order: data.order } : null;
+      setSelectedTable(null);
+      setActiveView('tables');
+      return data.order?.id || null;
     } catch (err: any) {
       toast.error(err.message || "Failed to punch KOT");
       return null;
@@ -1065,55 +821,6 @@ export default function PetpoojaPOSPage() {
       if (posKotIntentKey) clearPosKotIntent(posKotIntentKey);
       setIsPunching(false);
     }
-  };
-
-  const handlePunchKOT = async (skipPrint: boolean | any = false) => {
-    const punched = await punchKotOrder({ skipPrint: skipPrint === true });
-    return punched?.id || null;
-  };
-
-  const handleQuickBillInstantSettle = async (payMethod: 'CASH' | 'UPI' | 'SWIGGY' | 'ZOMATO') => {
-    const tableNum = selectedTable || '';
-    if (!tableNum) return;
-    const snapOrders = activeGroup ? [...activeGroup.orders] : [];
-    const snapSubtotal = combinedSubtotal;
-    const snapDiscount = calculatedDiscount;
-    const snapGst = gst;
-    const snapServiceCharge = serviceCharge;
-    const snapGrandTotal = grandTotal;
-
-    const punched = await punchKotOrder({ skipPrint: false, skipBillPrint: true, deferClearTable: true });
-    const billOrders = Array.from(
-      new Map(
-        [...snapOrders, ...(punched?.order ? [punched.order] : [])]
-          .filter(Boolean)
-          .map((o: any) => [o.id, o]),
-      ).values(),
-    );
-    const ids = billOrders.map((o: any) => o.id).filter(Boolean);
-    if (ids.length === 0) return;
-
-    // Print Bill immediately after KOT, then settle
-    await printOfficialInvoice(
-      tableNum,
-      billOrders,
-      snapSubtotal,
-      snapDiscount,
-      snapGst,
-      snapServiceCharge,
-      snapGrandTotal,
-      payMethod,
-      undefined,
-      true,
-    );
-    await markPaid(tableNum, ids, payMethod, undefined, {
-      subtotal: snapSubtotal,
-      discount: snapDiscount,
-      gst: snapGst,
-      serviceCharge: snapServiceCharge,
-      grandTotal: snapGrandTotal,
-    });
-    setActiveView('tables');
   };
 
   // 2. SETTLE BILL & CLEAR TABLE
@@ -1167,12 +874,6 @@ export default function PetpoojaPOSPage() {
       if (!data.success) throw new Error(data.message || 'Failed to mark as paid');
 
       toast.success(`Table ${tableNumber} Settled & Marked Available!`, { icon: "✅" });
-      setPendingKotMods((prev) => {
-        if (!prev[tableNumber]) return prev;
-        const next = { ...prev };
-        delete next[tableNumber];
-        return next;
-      });
       setSelectedTable(null);
       setCart({});
       setDiscountPercent(0);
@@ -1279,8 +980,7 @@ export default function PetpoojaPOSPage() {
     scAmt: number, 
     gTotal: number, 
     payMethod?: string,
-    splitDetails?: { cash: number; upi: number },
-    skipBillingStatusUpdate = false,
+    splitDetails?: { cash: number; upi: number }
   ) => {
     const now = new Date();
     const day = String(now.getDate()).padStart(2, '0');
@@ -1294,39 +994,34 @@ export default function PetpoojaPOSPage() {
 
     const firstOrder = groupOrders[0];
     const orderNum = firstOrder?.order_number || firstOrder?.id || 101;
-    const isAlreadySettled = groupOrders.some((o: any) => o.status === 'completed');
-    const existingFin = isAlreadySettled ? getSettledOrderFinancials(firstOrder) : null;
     // Sequential GST invoice number from the server (same number every time for this bill)
-    let invoiceNo = existingFin?.invoiceNo || `HWB-${String(orderNum).padStart(4, '0')}`;
-    if (!existingFin?.invoiceNo) {
-      try {
-        const ir = await fetch('/api/orders/invoice', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            orderIds: groupOrders.map((o: any) => o.id),
-            discountMode,
-            discountValue: discountMode === 'percent' ? discountPercent : customDiscountAmt,
-          }),
-        });
-        const ij = await ir.json();
-        if (ij?.success && ij.invoiceNo) invoiceNo = ij.invoiceNo;
-        if (!isAlreadySettled && ij?.success && Number.isFinite(Number(ij.discountAmount))) {
-          discAmt = Number(ij.discountAmount);
-        }
-      } catch {}
-    }
+    let invoiceNo = `HWB-${String(orderNum).padStart(4, '0')}`;
+    try {
+      const ir = await fetch('/api/orders/invoice', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderIds: groupOrders.map((o: any) => o.id),
+          discountMode,
+          discountValue: discountMode === 'percent' ? discountPercent : customDiscountAmt,
+        }),
+      });
+      const ij = await ir.json();
+      if (ij?.success && ij.invoiceNo) invoiceNo = ij.invoiceNo;
+      if (ij?.success && Number.isFinite(Number(ij.discountAmount))) {
+        discAmt = Number(ij.discountAmount);
+      }
+    } catch {}
 
     const isDelivery = String(tableNumber || '').match(/^(Swiggy|Zomato|Takeaway)/i);
     const orderType = isDelivery ? tableNumber : 'Dine-in';
     const location = isDelivery ? 'Counter' : `Table ${tableNumber}`;
 
-    const META_IDS = new Set(['NOTE', 'SETTLEMENT_INFO', 'PAYMENT_METHOD', 'CUSTOMER_INFO', 'RESERVATION_DETAILS', 'DUE_PAYMENT']);
     const rawBillItems = groupOrders.flatMap(order => {
       let parsed: any[] = [];
       try { parsed = typeof order.items === 'string' ? JSON.parse(order.items) : order.items; } catch(e) {}
       if (!Array.isArray(parsed)) parsed = [];
-      return parsed.filter((it: any) => it && !META_IDS.has(String(it.id)));
+      return parsed.filter((it: any) => it.id !== 'NOTE');
     }).map((it: any) => ({
       name: String(it.name || 'Item'),
       qty: Number(it.qty || 1),
@@ -1347,10 +1042,10 @@ export default function PetpoojaPOSPage() {
 
     const itemsRows = billItems.map((it) => `
       <tr>
-        <td style="padding: 4px 0; text-align: left; font-weight: 700; word-break: break-word;">${escapeHtml(it.name)}</td>
-        <td style="padding: 4px 0; text-align: center; font-weight: 700;">${escapeHtml(it.qty)}</td>
-        <td style="padding: 4px 0; text-align: right; font-weight: 700;">${escapeHtml(it.price)}</td>
-        <td style="padding: 4px 0; text-align: right; font-weight: 800;">${Number(it.price) * Number(it.qty)}</td>
+        <td style="padding: 3px 0; text-align: left; word-break: break-word;">${escapeHtml(it.name)}</td>
+        <td style="padding: 3px 0; text-align: center;">${escapeHtml(it.qty)}</td>
+        <td style="padding: 3px 0; text-align: right;">${escapeHtml(it.price)}</td>
+        <td style="padding: 3px 0; text-align: right; font-weight: 600;">${Number(it.price) * Number(it.qty)}</td>
       </tr>
     `).join('');
 
@@ -1361,15 +1056,15 @@ export default function PetpoojaPOSPage() {
     const exactTax = Number(cgst) + Number(sgst);
     const exactSum = netFood + acAmt + exactTax + scAmt;
     const roundOff = (gTotal - exactSum).toFixed(2);
-    const paidLabel = payMethod === 'SPLIT'
-      ? 'PAID'
+    const paidLabel = (payMethod === 'SPLIT' && splitDetails)
+      ? `PAID • SPLIT (Cash ₹${splitDetails.cash} + UPI ₹${splitDetails.upi})`
       : payMethod ? `PAID • ${payMethod}` : '';
 
     const invoiceHtml = `
       <!DOCTYPE html>
       <html>
         <head>
-          <title>Bill - ${location}</title>
+          <title>Invoice ${invoiceNo} - ${location}</title>
           <style>
             @page { margin: 0; size: 80mm auto; }
             * { box-sizing: border-box; }
@@ -1380,51 +1075,51 @@ export default function PetpoojaPOSPage() {
             body {
               font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, monospace;
               color: #000;
-              font-weight: 700;
               width: 70mm;
               max-width: 100%;
               margin: 0 auto;
               padding: 2mm 2mm;
-              font-size: 13px;
-              line-height: 1.38;
+              font-size: 12px;
+              line-height: 1.35;
               overflow: hidden;
             }
             .text-center { text-align: center; }
             .text-right { text-align: right; }
             .text-left { text-align: left; }
-            .bold { font-weight: 900; }
-            .divider { border-bottom: 1.5px dashed #000; margin: 7px 0; }
-            .header-title { font-size: 18px; font-weight: 900; letter-spacing: 0.4px; margin: 0 0 3px 0; color: #000; }
-            .header-sub { font-size: 11px; font-weight: 700; color: #000; margin: 1.5px 0; line-height: 1.28; }
-            .meta-grid { width: 100%; font-size: 12px; font-weight: 700; color: #000; margin: 4px 0; }
-            .meta-grid td { padding: 2px 0; color: #000; }
-            .items-table { width: 100%; max-width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12px; font-weight: 700; color: #000; margin: 4px 0; }
-            .items-table th { font-size: 11.5px; font-weight: 900; text-transform: uppercase; padding: 4px 0; border-top: 1.5px dashed #000; border-bottom: 1.5px dashed #000; color: #000; }
+            .bold { font-weight: bold; }
+            .divider { border-bottom: 1px dashed #222; margin: 7px 0; }
+            .header-title { font-size: 17px; font-weight: 800; letter-spacing: 0.5px; margin: 0 0 3px 0; }
+            .header-sub { font-size: 10.5px; color: #333; margin: 1.5px 0; line-height: 1.25; }
+            .meta-grid { width: 100%; font-size: 11px; margin: 4px 0; }
+            .meta-grid td { padding: 1.5px 0; }
+            .items-table { width: 100%; max-width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 10.5px; margin: 3px 0; }
+            .items-table th { font-size: 10.5px; font-weight: bold; text-transform: uppercase; padding: 4px 0; border-top: 1px dashed #222; border-bottom: 1px dashed #222; }
             .items-table th, .items-table td { overflow-wrap: anywhere; }
             .items-table th:not(:first-child), .items-table td:not(:first-child) { white-space: nowrap; }
-            .calc-row, .total-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 2mm; width: 100%; padding: 2px 0; color: #000; }
-            .calc-row { font-size: 12px; font-weight: 700; }
+            .calc-row, .total-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 2mm; width: 100%; padding: 1.5px 0; }
+            .calc-row { font-size: 11px; }
             .calc-row > :last-child, .total-row > :last-child { text-align: right; white-space: nowrap; }
             .calc-row > :first-child, .total-row > :first-child { min-width: 0; overflow-wrap: anywhere; }
-            .total-row { font-size: 15.5px; font-weight: 900; padding: 4px 0; }
-            .footer-text { font-size: 12.5px; font-weight: 900; margin: 6px 0 2px 0; color: #000; }
+            .total-row { font-size: 14px; font-weight: 900; padding: 3px 0; }
+            .footer-text { font-size: 11.5px; font-weight: bold; margin: 6px 0 2px 0; }
           </style>
         </head>
         <body>
           <div class="text-center">
-            <div class="header-title">${escapeHtml(BRAND.name)}</div>
-            <div class="header-sub">${escapeHtml(BRAND.fullAddress)}</div>
-            ${(BRAND.gstin || BRAND.fssai) ? `<div class="header-sub">${escapeHtml([BRAND.gstin ? `GSTIN: ${BRAND.gstin}` : '', BRAND.fssai ? `FSSAI: ${BRAND.fssai}` : ''].filter(Boolean).join(' • '))}</div>` : ''}
-            <div class="header-sub">Contact: ${escapeHtml(BRAND.phone)}</div>
+            <div class="header-title">Hotel White Bliss</div>
+            <div class="header-sub">Dnyaneshwar Nagar, Pathardi Phata, Nashik 422009</div>
+            <div class="header-sub">GSTIN: 27CHUPN9159E1ZK • FSSAI: 11521045000123</div>
+            <div class="header-sub">Contact: +91 9067976333</div>
           </div>
           <div class="divider"></div>
-          <div class="text-center bold" style="font-size: 13px; letter-spacing: 1.5px; margin: 2px 0;">TAX INVOICE</div>
+          <div class="text-center bold" style="font-size: 12px; letter-spacing: 1.5px; margin: 2px 0;">TAX INVOICE</div>
           <div class="divider"></div>
           <table class="meta-grid">
-            <tr><td class="text-left" style="width:35%;">Date</td><td class="text-right bold">${formattedDate}</td></tr>
-            <tr><td class="text-left">Type</td><td class="text-right bold">${orderType}</td></tr>
-            <tr><td class="text-left">Location</td><td class="text-right bold">${escapeHtml(location)}</td></tr>
-            <tr><td class="text-left">Cashier / Captain</td><td class="text-right bold">${escapeHtml(selectedCaptain)}</td></tr>
+            <tr><td class="text-left" style="color:#555; width:35%;">Invoice No</td><td class="text-right bold">${invoiceNo}</td></tr>
+            <tr><td class="text-left" style="color:#555;">Date</td><td class="text-right">${formattedDate}</td></tr>
+            <tr><td class="text-left" style="color:#555;">Type</td><td class="text-right">${orderType}</td></tr>
+            <tr><td class="text-left" style="color:#555;">Location</td><td class="text-right bold">${escapeHtml(location)}</td></tr>
+            <tr><td class="text-left" style="color:#555;">Cashier / Captain</td><td class="text-right">${escapeHtml(selectedCaptain)}</td></tr>
           </table>
           <table class="items-table">
             <thead>
@@ -1439,17 +1134,17 @@ export default function PetpoojaPOSPage() {
           </table>
           <div class="divider"></div>
           <div class="calc-row"><span>Subtotal</span><span>₹${subTot}</span></div>
-          ${discAmt > 0 ? `<div class="calc-row" style="font-weight:900;"><span>Discount</span><span>-₹${discAmt}</span></div>` : ''}
+          ${discAmt > 0 ? `<div class="calc-row" style="color:#16a34a; font-weight:bold;"><span>Discount</span><span>-₹${discAmt}</span></div>` : ''}
           <div class="calc-row"><span>CGST (2.5%)</span><span>₹${cgst}</span></div>
           <div class="calc-row"><span>SGST (2.5%)</span><span>₹${sgst}</span></div>
           ${acAmt > 0 ? `<div class="calc-row"><span>${escapeHtml(billing.acLabel)}</span><span>₹${acAmt}</span></div>` : ''}
           ${scAmt > 0 ? `<div class="calc-row"><span>Service Charge (5%)</span><span>₹${scAmt}</span></div>` : ''}
-          ${Number(roundOff) !== 0 ? `<div class="calc-row"><span>Round Off</span><span>${roundOff}</span></div>` : ''}
+          ${Number(roundOff) !== 0 ? `<div class="calc-row" style="color:#666;"><span>Round Off</span><span>${roundOff}</span></div>` : ''}
           <div class="divider"></div>
           <div class="total-row"><span>GRAND TOTAL</span><span>₹${gTotal}</span></div>
           <div class="divider"></div>
-          ${payMethod ? `<div class="text-center bold" style="font-size: 13px; margin: 4px 0 2px 0; letter-spacing: 0.5px; border: 1.5px solid #000; padding: 3px 4px; border-radius: 4px;">${paidLabel}</div>` : ''}
-          <div class="text-center bold" style="font-size: 10.5px; color: #000; margin-bottom: 4px;">
+          ${payMethod ? `<div class="text-center bold" style="font-size: 12px; margin: 4px 0 2px 0; letter-spacing: 0.5px; border: 1px solid #222; padding: 2px 4px; border-radius: 4px;">${paidLabel}</div>` : ''}
+          <div class="text-center" style="font-size: 9.5px; color: #666; margin-bottom: 4px;">
             Taxes as applicable
           </div>
           <div class="text-center">
@@ -1476,7 +1171,7 @@ export default function PetpoojaPOSPage() {
     `;
 
     const orderIdsToBill = groupOrders.map((o: any) => o.id).filter(Boolean);
-    if (!skipBillingStatusUpdate && orderIdsToBill.length > 0) {
+    if (orderIdsToBill.length > 0) {
       setOrders(prev => prev.map(o => orderIdsToBill.includes(o.id) ? { ...o, status: "billing" } : o));
       fetch("/api/orders/update", {
         method: "POST",
@@ -1493,121 +1188,6 @@ export default function PetpoojaPOSPage() {
     printWindow.document.open();
     printWindow.document.write(invoiceHtml);
     printWindow.document.close();
-  };
-
-  const openEditSettledBillModal = (ord: any) => {
-    const ordersInBill: any[] = Array.isArray(ord.allOrders) && ord.allOrders.length > 0 ? ord.allOrders : [ord];
-    const META_IDS = new Set(['NOTE', 'SETTLEMENT_INFO', 'PAYMENT_METHOD', 'CUSTOMER_INFO', 'RESERVATION_DETAILS', 'DUE_PAYMENT']);
-    const mergedMap = new Map<string, { id: string; name: string; price: number; qty: number; ignore_discount?: boolean }>();
-
-    for (const o of ordersInBill) {
-      let parsed: any[] = [];
-      try { parsed = typeof o.items === 'string' ? JSON.parse(o.items) : o.items; } catch {}
-      if (!Array.isArray(parsed)) continue;
-      for (const it of parsed) {
-        if (!it || META_IDS.has(String(it.id))) continue;
-        const name = String(it.name || '').trim();
-        const price = Number(it.price || 0);
-        const qty = Number(it.qty ?? it.quantity ?? 1);
-        if (!name || !Number.isFinite(qty) || qty <= 0) continue;
-        const key = `${name.toLowerCase()}::${price}`;
-        const existing = mergedMap.get(key);
-        if (existing) {
-          existing.qty = Math.round((existing.qty + qty) * 100) / 100;
-        } else {
-          mergedMap.set(key, {
-            id: String(it.id || key),
-            name,
-            price,
-            qty,
-            ignore_discount: it.ignore_discount === true,
-          });
-        }
-      }
-    }
-
-    const fin = getSettledOrderFinancials(ord);
-    const validModes = ['CASH', 'UPI', 'SWIGGY', 'ZOMATO', 'SPLIT'] as const;
-    const payMethod = (validModes as readonly string[]).includes(fin.payMode)
-      ? (fin.payMode as 'CASH' | 'UPI' | 'SWIGGY' | 'ZOMATO' | 'SPLIT')
-      : 'CASH';
-
-    setEditBillModal({
-      isOpen: true,
-      ord,
-      items: Array.from(mergedMap.values()),
-      discount: Number(fin.discount || 0),
-      acCharge: Number(fin.acCharge || 0) > 0,
-      serviceCharge: Number(fin.serviceCharge || 0) > 0,
-      paymentMethod: payMethod,
-      splitCash: payMethod === 'SPLIT'
-        ? Number(fin.splitCash ?? Math.round(fin.grandTotal / 2))
-        : (payMethod === 'CASH' ? fin.grandTotal : 0),
-      search: '',
-      saving: false,
-    });
-  };
-
-  const handleSaveEditedSettledBill = async (shouldReprint: boolean) => {
-    if (!editBillModal.ord || editBillModal.saving) return;
-    if (editBillModal.items.length === 0) {
-      toast.error('Bill must have at least 1 item');
-      return;
-    }
-
-    setEditBillModal(prev => ({ ...prev, saving: true }));
-    try {
-      const targetOrderIds = Array.isArray(editBillModal.ord.orderIds) && editBillModal.ord.orderIds.length > 0
-        ? editBillModal.ord.orderIds
-        : [editBillModal.ord.id];
-
-      const res = await fetch('/api/orders/update', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          orderIds: targetOrderIds,
-          editSettledBill: {
-            items: editBillModal.items,
-            discount: editBillModal.discount,
-            acCharge: editBillModal.acCharge,
-            serviceCharge: editBillModal.serviceCharge ? 1 : 0,
-            paymentMethod: editBillModal.paymentMethod,
-            splitCash: editBillModal.paymentMethod === 'SPLIT' ? editBillModal.splitCash : undefined,
-          },
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.success) {
-        throw new Error(json.message || 'Could not update bill');
-      }
-
-      const fin = json.financials;
-      const updatedOrd = json.order;
-      const tableNum = editBillModal.ord.table_number;
-
-      toast.success(`Bill updated to ₹${fin.grandTotal} (no duplicate added)`);
-      setEditBillModal(prev => ({ ...prev, isOpen: false, ord: null, saving: false }));
-      await fetchSettledOrders();
-
-      if (shouldReprint && updatedOrd) {
-        await printOfficialInvoice(
-          tableNum,
-          [updatedOrd],
-          fin.subtotal,
-          fin.discount,
-          fin.gst,
-          fin.serviceCharge,
-          fin.grandTotal,
-          fin.paymentMethod,
-          fin.paymentMethod === 'SPLIT'
-            ? { cash: Number(fin.splitCash || 0), upi: Number(fin.splitUpi || 0) }
-            : undefined
-        );
-      }
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to update settled bill');
-      setEditBillModal(prev => ({ ...prev, saving: false }));
-    }
   };
 
   // WhatsApp Bill Handlers
@@ -1711,119 +1291,40 @@ export default function PetpoojaPOSPage() {
     setSearchQuery("");
   };
 
-  const handlePrintCurrentBill = async () => {
-    let ordersToPrint = activeGroup ? [...activeGroup.orders] : [];
-    const tableNum = activeGroup?.table || selectedTable || "";
-    if (!tableNum) return;
-    if (ordersToPrint.length === 0 && cartItemCount === 0) {
-      toast.error("Please add at least 1 dish to print bill");
-      return;
-    }
-
-    if (cartItemCount > 0 && tableNum) {
-      const itemsPayload = Object.values(cart).map(c => ({
-        id: c.item.id,
-        name: c.item.name,
-        price: c.item.price,
-        qty: c.qty,
-        station: c.item.station || "KITCHEN"
-      }));
-      if (cookingNotes.trim()) {
-        itemsPayload.push({ id: "NOTE", name: `NOTE: ${cookingNotes.trim()}`, price: 0, qty: 1, station: "KITCHEN" });
-      }
-      try {
-        const res = await fetch("/api/orders", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            table_number: tableNum,
-            items: itemsPayload,
-          })
-        });
-        const data = await res.json();
-        if (!res.ok || !data.success) {
-          toast.error(data.message || data.error || "Failed to add items to bill");
-          return;
-        }
-        const newOrder = data.order || {
-          id: data.id || Date.now(),
-          table_number: tableNum,
-          items: itemsPayload,
-          total_amount: cartSubtotal,
-          status: "received",
-          created_at: new Date().toISOString()
-        };
-        ordersToPrint = [...ordersToPrint, newOrder];
-        setCart({});
-        setCookingNotes("");
-        fetchOrders();
-      } catch {
-        toast.error("Failed to save items before printing bill");
-        return;
-      }
-    }
-
-    await printOfficialInvoice(
-      tableNum,
-      ordersToPrint,
-      (activeGroup?.total || 0) + cartSubtotal,
-      calculatedDiscount,
-      gst,
-      serviceCharge,
-      grandTotal
-    );
-  };
-
-  const shortcutHandlersRef = React.useRef({
-    punchKotPrint: () => {},
-    printBill: () => {},
-    repeatLastItem: () => {},
-  });
-  shortcutHandlersRef.current = {
-    punchKotPrint: () => {
-      if (cartItemCount > 0 && !isPunching) {
-        void handlePunchKOT();
-      } else if (!isPunching) {
-        toast.error("Please add at least 1 dish to punch KOT");
-      }
-    },
-    printBill: () => {
-      void handlePrintCurrentBill();
-    },
-    repeatLastItem: () => {
-      const key = lastAddedCartKeyRef.current;
-      if (key && cart[key]) {
-        addToCart(cart[key].item);
-      }
-    },
-  };
-
   useEffect(() => {
     if (!selectedTable && activeView !== 'quick_bill') return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "F6" || e.key === "F3") {
+      if (e.key === "F6") {
         e.preventDefault();
-        e.stopPropagation();
-        shortcutHandlersRef.current.punchKotPrint();
+        if (cartItemCount > 0 && !isPunching) {
+          handlePunchKOT();
+        }
+        return;
+      }
+      if (e.key === "F3") {
+        e.preventDefault();
+        if (cartItemCount > 0 && !isPunching) {
+          handlePunchKOT(true);
+        }
         return;
       }
       if (e.key === "F2") {
         e.preventDefault();
-        e.stopPropagation();
-        shortcutHandlersRef.current.printBill();
+        document.getElementById("pos-print-bill-btn")?.click();
         return;
       }
       if (e.key !== "Enter" || e.repeat) return;
       const tag = (document.activeElement as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON") return;
-      if (lastAddedCartKeyRef.current) {
+      const key = lastAddedCartKeyRef.current;
+      if (key && cart[key]) {
         e.preventDefault();
-        shortcutHandlersRef.current.repeatLastItem();
+        addToCart(cart[key].item);
       }
     };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [selectedTable, activeView]);
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedTable, activeView, cart]);
 
   return (
     <StationSecurityGuard stationName="POS & Billing Desk" stationRole="Cashier & Counter Staff">
@@ -1837,12 +1338,12 @@ export default function PetpoojaPOSPage() {
           {/* Brand & Status */}
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-br from-[#A18D6D] to-[#6F624E] flex items-center justify-center font-black text-white text-sm sm:text-base shadow shrink-0">
-              {BRAND.initials}
+              WB
             </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 flex-wrap">
               <h1 className="font-playfair font-bold text-sm sm:text-base tracking-wide text-white truncate">
-                {BRAND.name}
+                Hotel White Bliss
               </h1>
               <span className="text-[9px] sm:text-[10px] font-black uppercase tracking-wider bg-[#A18D6D]/30 text-[#e8d5b5] border border-[#A18D6D]/40 px-1.5 sm:px-2 py-0.5 rounded">
                 POS
@@ -2401,7 +1902,10 @@ export default function PetpoojaPOSPage() {
             <div className="lg:hidden bg-[#1E1B16] text-white px-3 py-2 border-b border-[#322c24] flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2 min-w-0">
                 <button
-                  onClick={() => handleBackFromTable(false)}
+                  onClick={() => {
+                    setSelectedTable(null);
+                    if (activeView === 'quick_bill') setActiveView('tables');
+                  }}
                   className="p-1.5 bg-white/10 hover:bg-white/20 active:scale-95 rounded-lg text-xs font-bold text-gray-200 shrink-0"
                   title="Back to tables"
                 >
@@ -2459,7 +1963,10 @@ export default function PetpoojaPOSPage() {
                 <div className="p-2.5 sm:p-3.5 bg-white border-b border-[#e8e1d6] space-y-2 shrink-0">
                   <div className="flex items-center justify-between gap-2">
                     <button
-                      onClick={() => handleBackFromTable(false)}
+                      onClick={() => {
+                        setSelectedTable(null);
+                        if (activeView === 'quick_bill') setActiveView('tables');
+                      }}
                       className="hidden lg:flex items-center gap-1 px-3 py-1.5 bg-gray-100 hover:bg-gray-200 border border-gray-200 rounded-xl text-xs font-bold text-gray-700 shadow-xs shrink-0"
                     >
                       <ArrowLeft size={14} /> Back
@@ -2682,7 +2189,10 @@ export default function PetpoojaPOSPage() {
                         </button>
                       )}
                       <button
-                        onClick={() => handleBackFromTable(true)}
+                        onClick={() => {
+                          setSelectedTable(null);
+                          setCart({});
+                        }}
                         className="p-1.5 bg-white/10 hover:bg-white/20 rounded-lg text-xs font-bold text-gray-300"
                         title="Close Table"
                       >
@@ -2705,7 +2215,7 @@ export default function PetpoojaPOSPage() {
                               setIsTablePickerOpen(false);
                               if (t.tableNumber !== selectedTable) {
                                 setSelectedTable(t.tableNumber);
-                                toast.success(`Table ${t.tableNumber}${cartItemCount > 0 ? ' — cart kept' : ''}`, { duration: 1000 });
+                                toast.success(`Table ${t.tableNumber}${cartItemCount > 0 ? ' — cart kept' : ''}`, { duration: 1500 });
                               }
                             }}
                             className={`rounded-lg py-2 text-xs font-black border-2 transition active:scale-95 ${
@@ -2785,70 +2295,53 @@ export default function PetpoojaPOSPage() {
                 <div className="flex-1 p-3 overflow-y-auto space-y-3 bg-gray-50/50">
                   
                   {/* 1. RUNNING KOTs (If already sent to kitchen) */}
-                  {activeGroup && activeGroup.orders.length > 0 && (() => {
-                    const mergedList = mergeRunningOrderItems(activeGroup.orders);
-                    const modCount = Object.keys(pendingKotMods[selectedTable!]?.changes || {}).length;
+                  {activeGroup && activeGroup.orders.length > 0 && (
+                    <div className="bg-white p-2.5 rounded-2xl border border-blue-200 shadow-xs space-y-2">
+                      <div className="flex items-center justify-between text-xs font-black text-blue-900 border-b border-gray-100 pb-1">
+                        <span className="flex items-center gap-1">
+                          <Utensils size={13} className="text-blue-600" />
+                          Running in Kitchen ({activeGroup.orders.length} KOTs)
+                        </span>
+                        <span className="font-mono text-blue-950 font-bold">₹{activeGroup.total}</span>
+                      </div>
 
-                    const recordModification = (
-                      it: { name: string; price: number; qty: number; note?: string; lastOrdNumber: string | number; lastItemQty: number },
-                      mode: "minus" | "cancel",
-                    ) => {
-                      if (!selectedTable) return;
-                      const key = `${it.name}::${it.price}`;
-                      const delta = mode === "minus" ? 1 : it.lastItemQty;
-                      const nextQty = Math.max(0, Math.round((it.qty - delta) * 100) / 100);
-                      setPendingKotMods((prev) => {
-                        const existingTable = prev[selectedTable] || {
-                          orderNumber: it.lastOrdNumber,
-                          changes: {},
-                        };
-                        const prevChange = existingTable.changes[key];
-                        return {
-                          ...prev,
-                          [selectedTable]: {
-                            orderNumber: it.lastOrdNumber || existingTable.orderNumber,
-                            changes: {
-                              ...existingTable.changes,
-                              [key]: {
-                                name: it.name,
-                                price: it.price,
-                                oldQty: prevChange ? prevChange.oldQty : it.qty,
-                                newQty: nextQty,
-                                note: it.note || prevChange?.note,
-                              },
-                            },
-                          },
-                        };
-                      });
-                    };
-
-                    return (
-                      <div className="bg-white p-2.5 rounded-2xl border border-blue-200 shadow-xs space-y-2">
-                        <div className="flex items-center justify-between gap-2 text-xs font-black text-blue-900 border-b border-gray-100 pb-1">
-                          <span className="flex items-center gap-1">
-                            <Utensils size={13} className="text-blue-600" />
-                            Running in Kitchen ({activeGroup.orders.length} KOTs)
-                          </span>
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => selectedTable && handlePrintModifiedKot(selectedTable, activeGroup.orders, mergedList)}
-                              className={`flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black transition cursor-pointer ${
-                                modCount > 0
-                                  ? "bg-amber-500 hover:bg-amber-600 text-white shadow-xs"
-                                  : "bg-gray-100 hover:bg-gray-200 text-gray-700"
-                              }`}
-                              title="Print MODIFIED/UPDATED KOT slip"
-                            >
-                              <Printer size={11} />
-                              {modCount > 0 ? `Print Modified KOT (${modCount})` : "Modified KOT"}
-                            </button>
-                            <span className="font-mono text-blue-950 font-bold">₹{activeGroup.total}</span>
-                          </div>
-                        </div>
-
-                        <div className="space-y-1 max-h-40 overflow-y-auto bg-blue-50/40 p-2 rounded-xl">
-                          {mergedList.map((it, idx) => (
+                      <div className="space-y-1 max-h-40 overflow-y-auto bg-blue-50/40 p-2 rounded-xl">
+                        {(() => {
+                          const merged = new Map<string, { name: string; price: number; qty: number; note?: string; lastOrdId: number; lastOrdStatus: string; lastItemId: string; lastItemQty: number }>();
+                          for (const ord of activeGroup.orders) {
+                            let items: any[] = [];
+                            try { items = typeof ord.items === "string" ? JSON.parse(ord.items) : ord.items; } catch {}
+                            if (!Array.isArray(items)) continue;
+                            for (const it of items) {
+                              if (it.id === "NOTE") continue;
+                              const name = String(it.name || "Item");
+                              const price = Number(it.price || 0);
+                              const qty = Number(it.qty || 1);
+                              const note = it.note ? String(it.note) : "";
+                              const key = `${name}::${price}`;
+                              const existing = merged.get(key);
+                              if (existing) {
+                                existing.qty += qty;
+                                if (note) existing.note = existing.note ? `${existing.note}, ${note}` : note;
+                                existing.lastOrdId = ord.id;
+                                existing.lastOrdStatus = ord.status;
+                                existing.lastItemId = String(it.id);
+                                existing.lastItemQty = qty;
+                              } else {
+                                merged.set(key, {
+                                  name,
+                                  price,
+                                  qty,
+                                  note,
+                                  lastOrdId: ord.id,
+                                  lastOrdStatus: ord.status,
+                                  lastItemId: String(it.id),
+                                  lastItemQty: qty,
+                                });
+                              }
+                            }
+                          }
+                          return Array.from(merged.values()).map((it, idx) => (
                             <div key={idx} className="flex justify-between items-center text-gray-800 text-[11px] py-0.5">
                               <span>
                                 {it.qty}x {it.name}
@@ -2859,37 +2352,19 @@ export default function PetpoojaPOSPage() {
                                 <span className="flex items-center gap-1 shrink-0">
                                   <button title="Add 1 more (new KOT)" onClick={() => addToCart({ id: it.lastItemId, name: it.name, price: it.price })} className="w-5 h-5 rounded bg-emerald-100 text-emerald-800 font-black leading-none">+</button>
                                   {["received","pending","preparing","ready","served","billing"].includes(it.lastOrdStatus) && it.qty > 1 && (
-                                    <button
-                                      title="Reduce quantity by 1"
-                                      onClick={async () => {
-                                        const r = await editOrderItem(it.lastOrdId, it.lastItemId, it.name, it.lastItemQty, 'minus');
-                                        if (r.ok) recordModification(it, 'minus');
-                                        if (r.message) toast(r.message);
-                                        fetchOrders();
-                                      }}
-                                      className="w-5 h-5 rounded bg-amber-100 text-amber-800 font-black leading-none"
-                                    >−</button>
+                                    <button title="Reduce quantity by 1" onClick={async () => { const r = await editOrderItem(it.lastOrdId, it.lastItemId, it.name, it.lastItemQty, 'minus'); r.message && toast(r.message); fetchOrders(); }} className="w-5 h-5 rounded bg-amber-100 text-amber-800 font-black leading-none">−</button>
                                   )}
                                   {["received","pending","preparing","ready","served","billing"].includes(it.lastOrdStatus) && (
-                                    <button
-                                      title="Cancel this item"
-                                      onClick={async () => {
-                                        const r = await editOrderItem(it.lastOrdId, it.lastItemId, it.name, it.lastItemQty, 'cancel');
-                                        if (r.ok) recordModification(it, 'cancel');
-                                        if (r.message) toast(r.message);
-                                        fetchOrders();
-                                      }}
-                                      className="w-5 h-5 rounded bg-red-100 text-red-700 font-black leading-none"
-                                    >✕</button>
+                                    <button title="Cancel this item" onClick={async () => { const r = await editOrderItem(it.lastOrdId, it.lastItemId, it.name, it.lastItemQty, 'cancel'); r.message && toast(r.message); fetchOrders(); }} className="w-5 h-5 rounded bg-red-100 text-red-700 font-black leading-none">✕</button>
                                   )}
                                 </span>
                               </span>
                             </div>
-                          ))}
-                        </div>
+                          ));
+                        })()}
                       </div>
-                    );
-                  })()}
+                    </div>
+                  )}
 
                   {/* 2. NEW ITEMS CART */}
                   <div className="bg-white p-2.5 rounded-2xl border border-[#e8e1d6] shadow-xs space-y-2">
@@ -3150,21 +2625,21 @@ export default function PetpoojaPOSPage() {
                   {cartItemCount > 0 && (
                     <div className="flex flex-col sm:flex-row gap-2 w-full">
                       <button
-                        onClick={() => handlePunchKOT()}
+                        onClick={handlePunchKOT}
                         disabled={isPunching}
-                        title="Punches this KOT and sends it to the Kitchen Printer (Shortcuts: F3 / F6)"
+                        title="Punches this KOT and sends it to the Kitchen Printer through QZ Tray."
                         className="flex-1 py-3 px-3 bg-[#1E1B16] hover:bg-black text-white font-black text-xs uppercase tracking-wider rounded-xl transition shadow-md flex items-center justify-center gap-1.5 active:scale-[0.98] disabled:opacity-50"
                       >
                         <Send size={15} />
-                        <span>{isPunching ? "Punching..." : "🔥 KOT & Print (F3 / F6)"}</span>
+                        <span>{isPunching ? "Punching..." : "🔥 KOT & Print Slip"}</span>
                       </button>
                       <button
                         onClick={() => handlePunchKOT(true)}
                         disabled={isPunching}
-                        title="Save KOT without printing slip"
+                        title="Save KOT without printing slip (Shortcut: F3)"
                         className="py-3 px-4 bg-amber-600 hover:bg-amber-700 text-white font-black text-xs uppercase tracking-wider rounded-xl transition shadow-md flex items-center justify-center gap-1.5 active:scale-[0.98] disabled:opacity-50 shrink-0"
                       >
-                        <span>KOT Only</span>
+                        <span>KOT Only (F3)</span>
                       </button>
                     </div>
                   )}
@@ -3174,10 +2649,66 @@ export default function PetpoojaPOSPage() {
                     <div className="space-y-2">
                       <button
                         id="pos-print-bill-btn"
-                        onClick={handlePrintCurrentBill}
+                        onClick={async () => {
+                          let ordersToPrint = activeGroup ? [...activeGroup.orders] : [];
+                          const tableNum = activeGroup?.table || selectedTable || "";
+                          if (cartItemCount > 0 && tableNum) {
+                            const itemsPayload = Object.values(cart).map(c => ({
+                              id: c.item.id,
+                              name: c.item.name,
+                              price: c.item.price,
+                              qty: c.qty,
+                              station: c.item.station || "KITCHEN"
+                            }));
+                            if (cookingNotes.trim()) {
+                              itemsPayload.push({ id: "NOTE", name: `NOTE: ${cookingNotes.trim()}`, price: 0, qty: 1, station: "KITCHEN" });
+                            }
+                            try {
+                              const res = await fetch("/api/orders", {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({
+                                  tableNumber: tableNum,
+                                  items: itemsPayload,
+                                  totalAmount: cartSubtotal,
+                                  status: "received"
+                                })
+                              });
+                              const data = await res.json();
+                              if (!res.ok || !data.success) {
+                                toast.error(data.error || "Failed to add items to bill");
+                                return;
+                              }
+                              const newOrder = data.order || {
+                                id: data.id || Date.now(),
+                                table_number: tableNum,
+                                items: itemsPayload,
+                                total_amount: cartSubtotal,
+                                status: "received",
+                                created_at: new Date().toISOString()
+                              };
+                              ordersToPrint = [...ordersToPrint, newOrder];
+                              setCart({});
+                              setCookingNotes("");
+                              fetchOrders();
+                            } catch {
+                              toast.error("Failed to save items before printing bill");
+                              return;
+                            }
+                          }
+                          printOfficialInvoice(
+                            tableNum,
+                            ordersToPrint,
+                            (activeGroup?.total || 0) + cartSubtotal,
+                            calculatedDiscount,
+                            gst,
+                            serviceCharge,
+                            grandTotal
+                          );
+                        }}
                         className="w-full py-2 bg-gray-800 hover:bg-gray-900 text-white font-bold text-xs rounded-xl transition shadow-xs flex items-center justify-center gap-1.5"
                       >
-                        <Printer size={14} /> Print Bill / Tax Invoice (F2)
+                        <Printer size={14} /> Print Bill / Tax Invoice
                       </button>
                       {activeGroup && activeGroup.orders.length > 0 && (
                         <button
@@ -3346,33 +2877,57 @@ export default function PetpoojaPOSPage() {
                     <div className="grid grid-cols-2 gap-2">
                       {selectedTable?.toLowerCase().includes('swiggy') ? (
                         <button
-                          onClick={() => handleQuickBillInstantSettle('SWIGGY')}
-                          disabled={isPunching}
-                          className="col-span-2 py-2.5 bg-[#FC8019] hover:bg-[#e06f14] text-white font-black text-xs uppercase rounded-xl transition shadow-md flex items-center justify-center gap-1.5 disabled:opacity-50"
+                          onClick={async () => {
+                            const newId = await handlePunchKOT();
+                            const group = tableGroups[selectedTable || ''];
+                            const ids = Array.from(new Set([...(group ? group.orders.map((o: any) => o.id) : []), ...(newId ? [newId] : [])]));
+                            if (ids.length > 0) {
+                              markPaid(selectedTable || '', ids, 'SWIGGY');
+                            }
+                          }}
+                          className="col-span-2 py-2.5 bg-[#FC8019] hover:bg-[#e06f14] text-white font-black text-xs uppercase rounded-xl transition shadow-md flex items-center justify-center gap-1.5"
                         >
                           <Bike size={14} /> Instant Settle Swiggy Order
                         </button>
                       ) : selectedTable?.toLowerCase().includes('zomato') ? (
                         <button
-                          onClick={() => handleQuickBillInstantSettle('ZOMATO')}
-                          disabled={isPunching}
-                          className="col-span-2 py-2.5 bg-[#E23744] hover:bg-[#c92b37] text-white font-black text-xs uppercase rounded-xl transition shadow-md flex items-center justify-center gap-1.5 disabled:opacity-50"
+                          onClick={async () => {
+                            const newId = await handlePunchKOT();
+                            const group = tableGroups[selectedTable || ''];
+                            const ids = Array.from(new Set([...(group ? group.orders.map((o: any) => o.id) : []), ...(newId ? [newId] : [])]));
+                            if (ids.length > 0) {
+                              markPaid(selectedTable || '', ids, 'ZOMATO');
+                            }
+                          }}
+                          className="col-span-2 py-2.5 bg-[#E23744] hover:bg-[#c92b37] text-white font-black text-xs uppercase rounded-xl transition shadow-md flex items-center justify-center gap-1.5"
                         >
                           <Utensils size={14} /> Instant Settle Zomato Order
                         </button>
                       ) : (
                         <>
                           <button
-                            onClick={() => handleQuickBillInstantSettle('CASH')}
-                            disabled={isPunching}
-                            className="py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs uppercase rounded-xl transition shadow-md flex items-center justify-center gap-1 disabled:opacity-50"
+                            onClick={async () => {
+                              const newId = await handlePunchKOT();
+                              const group = tableGroups[selectedTable || ''];
+                              const ids = Array.from(new Set([...(group ? group.orders.map((o: any) => o.id) : []), ...(newId ? [newId] : [])]));
+                              if (ids.length > 0) {
+                                markPaid(selectedTable || '', ids, 'CASH');
+                              }
+                            }}
+                            className="py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs uppercase rounded-xl transition shadow-md flex items-center justify-center gap-1"
                           >
                             <DollarSign size={14} /> Settle Cash
                           </button>
                           <button
-                            onClick={() => handleQuickBillInstantSettle('UPI')}
-                            disabled={isPunching}
-                            className="py-2.5 bg-purple-600 hover:bg-purple-700 text-white font-black text-xs uppercase rounded-xl transition shadow-md flex items-center justify-center gap-1 disabled:opacity-50"
+                            onClick={async () => {
+                              const newId = await handlePunchKOT();
+                              const group = tableGroups[selectedTable || ''];
+                              const ids = Array.from(new Set([...(group ? group.orders.map((o: any) => o.id) : []), ...(newId ? [newId] : [])]));
+                              if (ids.length > 0) {
+                                markPaid(selectedTable || '', ids, 'UPI');
+                              }
+                            }}
+                            className="py-2.5 bg-purple-600 hover:bg-purple-700 text-white font-black text-xs uppercase rounded-xl transition shadow-md flex items-center justify-center gap-1"
                           >
                             <Smartphone size={14} /> Settle UPI
                           </button>
@@ -3616,27 +3171,18 @@ export default function PetpoojaPOSPage() {
                                 {fin.payMode}
                               </span>
                             </td>
-                            <td className="p-2.5 text-right space-x-1.5 whitespace-nowrap">
-                              <button
-                                onClick={() => openEditSettledBillModal(ord)}
-                                className="px-2 py-1 bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold rounded-lg text-[10px] inline-flex items-center gap-1 shadow-2xs"
-                              >
-                                <Pencil size={12} /> Edit
-                              </button>
+                            <td className="p-2.5 text-right space-x-1.5">
                               <button
                                 onClick={() => {
                                   printOfficialInvoice(
                                     ord.table_number, 
-                                    ord.allOrders || [ord], 
+                                    [ord], 
                                     fin.subtotal, 
                                     fin.discount, 
                                     fin.gst, 
                                     fin.serviceCharge, 
                                     fin.grandTotal, 
-                                    fin.payMode,
-                                    fin.payMode === 'SPLIT' && fin.splitCash !== undefined
-                                      ? { cash: Number(fin.splitCash), upi: Number(fin.splitUpi ?? Math.max(0, fin.grandTotal - Number(fin.splitCash))) }
-                                      : undefined
+                                    fin.payMode
                                   );
                                 }}
                                 className="px-2 py-1 bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold rounded-lg text-[10px] inline-flex items-center gap-1 shadow-2xs"
@@ -3649,7 +3195,7 @@ export default function PetpoojaPOSPage() {
                                     const res = await fetch("/api/orders/update", {
                                       method: "POST",
                                       headers: { "Content-Type": "application/json" },
-                                      body: JSON.stringify({ orderIds: ord.orderIds || [ord.id], status: "archived" }),
+                                      body: JSON.stringify({ orderIds: [ord.id], status: "archived" }),
                                     });
                                     const j = await res.json();
                                     if (!res.ok || !j.success) {
@@ -3698,295 +3244,6 @@ export default function PetpoojaPOSPage() {
           );
         })()}
       </div>
-
-      {/* ============================================================= */}
-      {/* MODAL 1: SHIFT / TRANSFER TABLE                                */}
-      {/* ============================================================= */}
-      {/* MODAL: EDIT SETTLED BILL FROM REGISTER                        */}
-      {/* ============================================================= */}
-      {editBillModal.isOpen && editBillModal.ord && (() => {
-        const oldFin = getSettledOrderFinancials(editBillModal.ord);
-        const newSubtotal = Math.round(editBillModal.items.reduce((s, it) => s + Number(it.price || 0) * Number(it.qty || 0), 0));
-        const discountable = Math.round(editBillModal.items.reduce((s, it) => s + (it.ignore_discount === true ? 0 : Number(it.price || 0) * Number(it.qty || 0)), 0));
-        const cleanDisc = Math.min(discountable, Math.max(0, Math.round(Number(editBillModal.discount) || 0)));
-        const net = Math.max(0, newSubtotal - cleanDisc);
-        const newAc = editBillModal.acCharge ? acAmount(net, billing) : 0;
-        const newGst = Math.round((net + newAc) * 0.05);
-        const newSc = editBillModal.serviceCharge ? Math.round(net * 0.05) : 0;
-        const newGrand = net + newAc + newGst + newSc;
-        const diff = newGrand - oldFin.grandTotal;
-        const q = editBillModal.search.trim().toLowerCase();
-        const menuMatches = q
-          ? menuItems.filter((m: any) =>
-              String(m.name || '').toLowerCase().includes(q) ||
-              String(m.short_code || '').toLowerCase().includes(q) ||
-              String(m.short_code_2 || '').toLowerCase().includes(q)
-            ).slice(0, 12)
-          : menuItems.slice(0, 8);
-
-        const addEditItem = (menuItem: any) => {
-          setEditBillModal(prev => {
-            const idx = prev.items.findIndex(
-              it => it.name.toLowerCase() === String(menuItem.name).toLowerCase() && Number(it.price) === Number(menuItem.price)
-            );
-            const nextItems = [...prev.items];
-            if (idx >= 0) {
-              nextItems[idx] = { ...nextItems[idx], qty: Math.round((nextItems[idx].qty + 1) * 100) / 100 };
-            } else {
-              nextItems.push({
-                id: String(menuItem.id),
-                name: String(menuItem.name),
-                price: Number(menuItem.price),
-                qty: 1,
-                ignore_discount: menuItem.ignore_discount === true,
-              });
-            }
-            return { ...prev, items: nextItems };
-          });
-        };
-
-        const changeEditQty = (index: number, delta: number) => {
-          setEditBillModal(prev => {
-            const nextItems = [...prev.items];
-            const cur = nextItems[index];
-            if (!cur) return prev;
-            const nextQty = Math.round((cur.qty + delta) * 100) / 100;
-            if (nextQty <= 0) {
-              nextItems.splice(index, 1);
-            } else {
-              nextItems[index] = { ...cur, qty: nextQty };
-            }
-            return { ...prev, items: nextItems };
-          });
-        };
-
-        return (
-          <div className="fixed inset-0 bg-black/65 z-50 flex items-center justify-center p-3 sm:p-4 backdrop-blur-xs">
-            <div className="bg-white rounded-3xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
-              {/* Header */}
-              <div className="px-5 py-4 bg-[#1E1B16] text-white flex items-center justify-between">
-                <div>
-                  <h3 className="font-black text-base sm:text-lg flex items-center gap-2">
-                    <Pencil size={18} className="text-amber-400" />
-                    Edit Settled Bill #{editBillModal.ord.order_number || editBillModal.ord.id}
-                  </h3>
-                  <p className="text-xs text-gray-300 mt-0.5">
-                    {String(editBillModal.ord.table_number || '').match(/^(Swiggy|Zomato|Takeaway)/i)
-                      ? editBillModal.ord.table_number
-                      : `Table ${editBillModal.ord.table_number}`} • Updates in place (no duplicate bill)
-                  </p>
-                </div>
-                <button
-                  onClick={() => setEditBillModal(prev => ({ ...prev, isOpen: false, ord: null }))}
-                  className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-
-              {/* Body */}
-              <div className="flex-1 overflow-y-auto p-4 sm:p-5 grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* Left: Current Docket Items */}
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-xs font-black uppercase tracking-wider text-gray-600">Current Bill Docket ({editBillModal.items.length})</h4>
-                    <span className="text-xs font-mono font-bold text-gray-500">Old Total: ₹{oldFin.grandTotal}</span>
-                  </div>
-
-                  <div className="border border-gray-200 rounded-2xl divide-y divide-gray-100 max-h-[260px] overflow-y-auto bg-gray-50/50">
-                    {editBillModal.items.map((it, idx) => (
-                      <div key={`${it.id}-${idx}`} className="p-2.5 flex items-center justify-between gap-2 bg-white">
-                        <div className="min-w-0 flex-1">
-                          <div className="text-xs font-bold text-gray-900 truncate">{it.name}</div>
-                          <div className="text-[11px] text-gray-500 font-mono">₹{it.price} × {it.qty} = <span className="font-bold text-gray-800">₹{Math.round(it.price * it.qty)}</span></div>
-                        </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => changeEditQty(idx, -1)}
-                            className="w-7 h-7 rounded-lg border border-gray-300 bg-gray-50 hover:bg-gray-100 flex items-center justify-center font-bold text-gray-800"
-                          >
-                            <Minus size={13} />
-                          </button>
-                          <span className="w-7 text-center font-mono text-xs font-black">{it.qty}</span>
-                          <button
-                            type="button"
-                            onClick={() => changeEditQty(idx, 1)}
-                            className="w-7 h-7 rounded-lg border border-gray-300 bg-gray-50 hover:bg-gray-100 flex items-center justify-center font-bold text-gray-800"
-                          >
-                            <Plus size={13} />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                    {editBillModal.items.length === 0 && (
-                      <div className="p-6 text-center text-xs text-gray-400">No items in docket. Add items from the right.</div>
-                    )}
-                  </div>
-
-                  {/* Add Item From Menu */}
-                  <div className="space-y-2 pt-1">
-                    <label className="text-xs font-black uppercase tracking-wider text-gray-600 block">Add Item from Menu</label>
-                    <div className="relative">
-                      <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-                      <input
-                        type="text"
-                        value={editBillModal.search}
-                        onChange={e => setEditBillModal(prev => ({ ...prev, search: e.target.value }))}
-                        placeholder="Search dish or short code..."
-                        className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-gray-300 focus:outline-none focus:border-amber-500"
-                      />
-                    </div>
-                    <div className="border border-gray-200 rounded-xl max-h-[160px] overflow-y-auto divide-y divide-gray-100">
-                      {menuMatches.map((m: any) => (
-                        <button
-                          key={m._cartKey || m.id}
-                          type="button"
-                          onClick={() => addEditItem(m)}
-                          className="w-full px-3 py-2 text-left hover:bg-amber-50 flex items-center justify-between gap-2 text-xs transition"
-                        >
-                          <span className="font-semibold text-gray-900 truncate">{m.name}</span>
-                          <span className="font-mono font-bold text-emerald-700 shrink-0">+ ₹{m.price}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Right: Taxes, Payment & Live Updated Summary */}
-                <div className="space-y-3 flex flex-col justify-between">
-                  <div className="space-y-3">
-                    <h4 className="text-xs font-black uppercase tracking-wider text-gray-600">Updated Bill & Payment</h4>
-
-                    {/* Payment Mode */}
-                    <div className="bg-gray-50 p-3 rounded-2xl border border-gray-200 space-y-2.5">
-                      <div className="text-xs font-bold text-gray-700">Payment Mode</div>
-                      <div className="grid grid-cols-3 gap-1.5">
-                        {(['CASH', 'UPI', 'SPLIT'] as const).map(mode => (
-                          <button
-                            key={mode}
-                            type="button"
-                            onClick={() => {
-                              setEditBillModal(prev => ({
-                                ...prev,
-                                paymentMethod: mode,
-                                splitCash: mode === 'SPLIT'
-                                  ? (oldFin.payMode === 'CASH' ? oldFin.grandTotal : oldFin.payMode === 'SPLIT' ? Number(oldFin.splitCash || 0) : Math.max(0, diff))
-                                  : prev.splitCash,
-                              }));
-                            }}
-                            className={`py-2 rounded-xl text-xs font-black border transition ${
-                              editBillModal.paymentMethod === mode
-                                ? 'bg-[#1E1B16] text-white border-[#1E1B16]'
-                                : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-100'
-                            }`}
-                          >
-                            {mode}
-                          </button>
-                        ))}
-                      </div>
-
-                      {editBillModal.paymentMethod === 'SPLIT' && (
-                        <div className="grid grid-cols-2 gap-2 pt-1">
-                          <div>
-                            <label className="text-[10px] font-bold text-gray-500 uppercase">Cash Part (₹)</label>
-                            <input
-                              type="number"
-                              min={0}
-                              max={newGrand}
-                              value={editBillModal.splitCash}
-                              onChange={e => setEditBillModal(prev => ({ ...prev, splitCash: Math.max(0, Math.min(newGrand, Number(e.target.value) || 0)) }))}
-                              className="mt-0.5 w-full px-2.5 py-1.5 rounded-lg border border-gray-300 font-mono text-xs font-bold bg-white"
-                            />
-                          </div>
-                          <div>
-                            <label className="text-[10px] font-bold text-gray-500 uppercase">UPI Part (₹)</label>
-                            <div className="mt-0.5 w-full px-2.5 py-1.5 rounded-lg border border-gray-200 font-mono text-xs font-bold bg-gray-100 text-gray-800">
-                              ₹{Math.max(0, newGrand - Math.min(newGrand, editBillModal.splitCash))}
-                            </div>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Discount & Toggles */}
-                    <div className="bg-gray-50 p-3 rounded-2xl border border-gray-200 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <label className="text-xs font-bold text-gray-700">Flat Discount (₹)</label>
-                        <input
-                          type="number"
-                          min={0}
-                          value={editBillModal.discount}
-                          onChange={e => setEditBillModal(prev => ({ ...prev, discount: Math.max(0, Number(e.target.value) || 0) }))}
-                          className="w-28 px-2.5 py-1.5 rounded-lg border border-gray-300 font-mono text-xs font-bold text-right bg-white"
-                        />
-                      </div>
-                      <div className="flex items-center gap-3 text-xs pt-1">
-                        {billing.acEnabled && (
-                          <label className="flex items-center gap-1.5 cursor-pointer font-semibold text-gray-700">
-                            <input
-                              type="checkbox"
-                              checked={editBillModal.acCharge}
-                              onChange={e => setEditBillModal(prev => ({ ...prev, acCharge: e.target.checked }))}
-                            />
-                            {billing.acLabel}
-                          </label>
-                        )}
-                        <label className="flex items-center gap-1.5 cursor-pointer font-semibold text-gray-700">
-                          <input
-                            type="checkbox"
-                            checked={editBillModal.serviceCharge}
-                            onChange={e => setEditBillModal(prev => ({ ...prev, serviceCharge: e.target.checked }))}
-                          />
-                          Service Charge (5%)
-                        </label>
-                      </div>
-                    </div>
-
-                    {/* Summary Box */}
-                    <div className="bg-amber-50/70 border border-amber-200 rounded-2xl p-3.5 space-y-1.5 text-xs">
-                      <div className="flex justify-between"><span>Food Subtotal</span><span className="font-mono font-bold">₹{newSubtotal}</span></div>
-                      {cleanDisc > 0 && <div className="flex justify-between text-emerald-700"><span>Discount</span><span className="font-mono font-bold">-₹{cleanDisc}</span></div>}
-                      {newAc > 0 && <div className="flex justify-between"><span>{billing.acLabel}</span><span className="font-mono font-bold">₹{newAc}</span></div>}
-                      <div className="flex justify-between"><span>GST (5% • 2.5% CGST + 2.5% SGST)</span><span className="font-mono font-bold">₹{newGst}</span></div>
-                      {newSc > 0 && <div className="flex justify-between"><span>Service Charge (5%)</span><span className="font-mono font-bold">₹{newSc}</span></div>}
-                      <div className="border-t border-amber-200 pt-2 mt-1 flex justify-between items-baseline text-sm font-black text-gray-900">
-                        <span>New Grand Total</span>
-                        <span className="font-mono text-base text-emerald-800">₹{newGrand}</span>
-                      </div>
-                      <div className="flex justify-between text-[11px] font-bold text-amber-900">
-                        <span>Difference vs Old Bill (₹{oldFin.grandTotal})</span>
-                        <span className="font-mono">{diff >= 0 ? `+₹${diff}` : `-₹${Math.abs(diff)}`}</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Actions */}
-                  <div className="grid grid-cols-2 gap-2 pt-2">
-                    <button
-                      type="button"
-                      disabled={editBillModal.saving || editBillModal.items.length === 0}
-                      onClick={() => handleSaveEditedSettledBill(false)}
-                      className="py-3 px-3 rounded-xl bg-gray-900 hover:bg-black text-white font-bold text-xs disabled:opacity-50"
-                    >
-                      {editBillModal.saving ? 'Saving…' : 'Save & Update Bill'}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={editBillModal.saving || editBillModal.items.length === 0}
-                      onClick={() => handleSaveEditedSettledBill(true)}
-                      className="py-3 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
-                    >
-                      <Printer size={14} />
-                      {editBillModal.saving ? 'Saving…' : 'Save & Reprint'}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
 
       {/* ============================================================= */}
       {/* MODAL 1: SHIFT / TRANSFER TABLE                                */}

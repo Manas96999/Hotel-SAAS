@@ -7,9 +7,7 @@ export interface TableSection {
 export function getTableCodePrefix(section: Pick<TableSection, 'id' | 'name'> | string): string | null {
   const label = typeof section === 'string' ? section : `${section.id} ${section.name}`;
   const normalized = label.toUpperCase();
-  if (normalized.includes('RESTAURANT')) return 'R';
-  if (normalized.includes('FAMILY')) return 'F';
-  if (normalized.includes('GARDEN')) return 'G';
+  if (normalized.includes('GARDEN')) return 'R';
   if (normalized.includes('PRIVATE')) return 'G';
   if (normalized.includes('INDOOR')) return 'R';
   if (normalized.includes('GROUND')) return 'G';
@@ -46,7 +44,7 @@ export function normalizeTableCodeForSection(value: string, section: Pick<TableS
 
   if (!prefix) return code;
   const escapedPrefix = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const existingFloorCode = code.match(/^([GARTBF])[-_]*(\d+)$/);
+  const existingFloorCode = code.match(/^([GARTB])[-_]*(\d+)$/);
   if (existingFloorCode) return `${prefix}${existingFloorCode[2]}`;
   const alreadyPrefixed = code.match(new RegExp(`^${escapedPrefix}[-_]*(.+)$`));
   if (alreadyPrefixed) return `${prefix}${alreadyPrefixed[1].replace(/^[-_]+/, '')}`;
@@ -79,10 +77,9 @@ export function compareTableCodes(a: string, b: string): number {
 }
 
 export const DEFAULT_TABLE_SECTIONS: TableSection[] = [
-  { id: "RESTAURANT", name: "Restaurant", tables: ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9", "R10", "R11", "R12", "R13"] },
-  { id: "FAMILY", name: "Family", tables: ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10"] },
-  { id: "GARDEN", name: "Garden", tables: ["G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8"] },
-  { id: "AC_HALL", name: "AC Hall", tables: ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8"] }
+  { id: "GROUND", name: "Ground Floor", tables: ["1", "2", "3", "4", "5"] },
+  { id: "AC_HALL", name: "AC Family Hall", tables: ["6", "7", "8", "9", "10"] },
+  { id: "GARDEN", name: "Garden / Terrace", tables: ["11", "12", "13", "14", "15"] }
 ];
 
 export function extractAllTableNumbers(sections: TableSection[]): string[] {

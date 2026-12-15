@@ -12,17 +12,17 @@ const clean = (val: string | undefined, fallback: string): string => {
   return trimmed || fallback;
 };
 
-const name = clean(process.env.NEXT_PUBLIC_HOTEL_NAME, 'Amrut Garden');
+const name = clean(process.env.NEXT_PUBLIC_HOTEL_NAME, 'Hotel White Bliss');
 const shortName = clean(process.env.NEXT_PUBLIC_HOTEL_SHORT_NAME, name);
 const words = name.split(/\s+/).filter(Boolean);
 const nameFirstWord = words[0] || name;
 const nameRestWords = words.slice(1).join(' ');
 
-const addressLine1 = clean(process.env.NEXT_PUBLIC_HOTEL_ADDRESS_1, 'Main Road');
-const addressLine2 = clean(process.env.NEXT_PUBLIC_HOTEL_ADDRESS_2, 'Maharashtra');
-const city = clean(process.env.NEXT_PUBLIC_HOTEL_CITY, 'Local');
+const addressLine1 = clean(process.env.NEXT_PUBLIC_HOTEL_ADDRESS_1, 'Dnyaneshwar Nagar, Pathardi Phata');
+const addressLine2 = clean(process.env.NEXT_PUBLIC_HOTEL_ADDRESS_2, 'Nashik 422009');
+const city = clean(process.env.NEXT_PUBLIC_HOTEL_CITY, 'Nashik');
 const fullAddress = clean(process.env.NEXT_PUBLIC_HOTEL_FULL_ADDRESS, `${addressLine1}, ${addressLine2}`);
-const phone = clean(process.env.NEXT_PUBLIC_HOTEL_PHONE, '+91 0000000000');
+const phone = clean(process.env.NEXT_PUBLIC_HOTEL_PHONE, '+91 9067976333');
 const rawPhone = phone.replace(/\D/g, '').slice(-10) || '0000000000';
 
 const heroImage = clean(process.env.NEXT_PUBLIC_HERO_IMAGE, '/hero-bg.jpg');
