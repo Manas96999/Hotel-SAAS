@@ -11,10 +11,10 @@ const target = (process.argv[2] || 'pos').toLowerCase();
 
 const configs = {
   pos: {
-    appId: 'com.hotelwhitebliss.pos',
+    appId: 'com.whitebliss.pos',
     appName: 'Bliss POS',
     url: 'https://food-qr-gilt.vercel.app/pos',
-    scheme: 'com.hotelwhitebliss.pos',
+    scheme: 'com.whitebliss.pos',
     iconSrc: 'icon-pos-512.png'
   },
   captain: {

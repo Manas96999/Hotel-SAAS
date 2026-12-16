@@ -1,5 +1,5 @@
 {
-  "appId": "com.hotelwhitebliss.pos",
+  "appId": "com.whitebliss.pos",
   "appName": "Bliss POS",
   "webDir": "public",
   "bundledWebRuntime": false,

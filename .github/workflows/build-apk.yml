@@ -31,8 +31,8 @@ jobs:
       - name: Cache Android Debug Keystore
         uses: actions/cache@v4
         with:
-          path: ~/.android/debug.keystore
-          key: android-debug-keystore-v1
+          path: /home/runner/.android/debug.keystore
+          key: android-debug-keystore-v2
 
       - name: Setup Java JDK
         uses: actions/setup-java@v4
@@ -40,16 +40,25 @@ jobs:
           distribution: 'zulu'
           java-version: '21'
 
+      - name: Ensure Android Debug Keystore
+        run: |
+          mkdir -p /home/runner/.android
+          if [ ! -f /home/runner/.android/debug.keystore ]; then
+            keytool -genkeypair -v -keystore /home/runner/.android/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
       - name: Build Bliss POS App
         run: |
           node scripts/configure-app.js pos
           npx cap sync android
           cd android
           chmod +x ./gradlew
-          ./gradlew assembleDebug
+          ./gradlew clean assembleDebug
           cp app/build/outputs/apk/debug/app-debug.apk "../White Bliss-POS.apk"
           cp app/build/outputs/apk/debug/app-debug.apk ../Bliss-POS.apk
           cd ..
+          APKSIGNER=$(ls -d ${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n1)
+          if [ -x "$APKSIGNER" ]; then "$APKSIGNER" verify --print-certs Bliss-POS.apk; fi
 
       - name: Build Bliss Captain App
         run: |
@@ -61,6 +70,8 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk "../White Bliss-Captain.apk"
           cp app/build/outputs/apk/debug/app-debug.apk ../Bliss-Captain.apk
           cd ..
+          APKSIGNER=$(ls -d ${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n1)
+          if [ -x "$APKSIGNER" ]; then "$APKSIGNER" verify --print-certs Bliss-Captain.apk; fi
 
       - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
