@@ -1125,6 +1125,7 @@ export default function PetpoojaPOSPage() {
     financials?: {
       subtotal?: number;
       discount?: number;
+      discountFromGrand?: boolean;
       gst?: number;
       serviceCharge?: number;
       grandTotal?: number;
@@ -4298,6 +4299,7 @@ export default function PetpoojaPOSPage() {
                         {
                           subtotal: waModal.data.subtotal,
                           discount: waModal.data.discount,
+                          discountFromGrand: true,
                           gst: waModal.data.gst,
                           serviceCharge: waModal.data.serviceCharge,
                           grandTotal: waModal.data.grandTotal
