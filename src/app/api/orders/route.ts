@@ -110,7 +110,7 @@ export async function POST(req: Request) {
 
       const rawQty = Number(item.qty !== undefined ? item.qty : (item.quantity !== undefined ? item.quantity : 1));
       const qty = isStaff ? Math.round(rawQty * 100) / 100 : Math.floor(rawQty);
-      if (isNaN(qty) || qty <= 0 || qty > 100) continue;
+      if (isNaN(qty) || qty <= 0 || (!isStaff && qty > 100)) continue;
 
       const menuDbItem = menuItemsList.find((m) =>
         String(m.id) === String(item.id) ||
