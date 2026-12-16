@@ -83,14 +83,16 @@ export default function StationSecurityGuard({
     <div className="fixed inset-0 z-50 bg-[#14120E] text-white flex flex-col justify-between items-center p-4 selection:bg-[#A18D6D] selection:text-white overflow-y-auto">
       
       {/* Top Header */}
-      <div className="w-full max-w-sm flex items-center justify-between pt-2">
-        <Link
-          href="/staff"
-          className="text-xs font-semibold text-gray-400 hover:text-white flex items-center gap-1.5 transition py-1 px-2.5 rounded-lg bg-white/5 border border-white/10"
-        >
-          <ArrowLeft size={14} />
-          <span>Staff Hub</span>
-        </Link>
+      <div className={`w-full max-w-sm flex items-center ${lockOnly ? "justify-end" : "justify-between"} pt-2`}>
+        {!lockOnly && (
+          <Link
+            href="/staff"
+            className="text-xs font-semibold text-gray-400 hover:text-white flex items-center gap-1.5 transition py-1 px-2.5 rounded-lg bg-white/5 border border-white/10"
+          >
+            <ArrowLeft size={14} />
+            <span>Staff Hub</span>
+          </Link>
+        )}
 
         <div className="flex items-center gap-1.5 text-[11px] text-amber-400 font-bold bg-amber-500/10 px-2.5 py-1 rounded-full border border-amber-500/20">
           <Lock size={12} />
@@ -110,8 +112,12 @@ export default function StationSecurityGuard({
       {/* Footer info */}
       <div className="text-center py-2 text-[11px] text-gray-500">
         <span>Ask the owner for the Staff PIN</span>
-        <span className="mx-2">•</span>
-        <Link href="/" className="hover:text-gray-300 underline">Guest Site</Link>
+        {!lockOnly && (
+          <>
+            <span className="mx-2">•</span>
+            <Link href="/" className="hover:text-gray-300 underline">Guest Site</Link>
+          </>
+        )}
       </div>
 
     </div>

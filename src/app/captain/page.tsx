@@ -670,7 +670,7 @@ export default function CaptainPortal() {
   const selectedGroup = selectedTable ? tableGroups[selectedTable] : null;
 
   return (
-    <StationSecurityGuard stationName="Captain / Waiter App" stationRole="Waiters & Floor Stewards">
+    <StationSecurityGuard stationName="Captain / Waiter App" stationRole="Waiters & Floor Stewards" lockOnly>
       <ApprovalRequests />
       <div className="min-h-screen bg-gray-100 flex flex-col overflow-x-hidden w-full max-w-full">
         {/* Top Header Bar */}
