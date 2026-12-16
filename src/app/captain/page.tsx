@@ -620,12 +620,27 @@ export default function CaptainPortal() {
 
   // Filtered Menu Items (Category, Search Query & Veg/Non-Veg Toggle)
   const normalizedSearch = searchQuery.trim().toLowerCase();
+  const isExactShortCode = (item: any) => {
+    if (!normalizedSearch) return false;
+    return (
+      String(item.short_code || "").trim().toLowerCase() === normalizedSearch ||
+      String(item.short_code_2 || "").trim().toLowerCase() === normalizedSearch
+    );
+  };
   const exactShortCodeMatch = normalizedSearch
-    ? menuItems.find(item =>
-        String(item.short_code || "").toLowerCase() === normalizedSearch ||
-        String(item.short_code_2 || "").toLowerCase() === normalizedSearch
-      )
+    ? menuItems.find(isExactShortCode)
     : undefined;
+  const searchMatchRank = (item: any) => {
+    if (!normalizedSearch) return 0;
+    const sc1 = String(item.short_code || "").trim().toLowerCase();
+    const sc2 = String(item.short_code_2 || "").trim().toLowerCase();
+    const name = String(item.name || "").trim().toLowerCase();
+    if (sc1 === normalizedSearch || sc2 === normalizedSearch) return 5;
+    if ((sc1 && sc1.startsWith(normalizedSearch)) || (sc2 && sc2.startsWith(normalizedSearch))) return 4;
+    if (name === normalizedSearch) return 3;
+    if (name.startsWith(normalizedSearch)) return 2;
+    return 1;
+  };
   const collapseRepeats = (s: string) => s.replace(/(.)\1+/g, '$1');
   const filteredMenuItems = menuItems.filter(item => {
     const matchesCategory = activeCategory === "ALL" || item.category === activeCategory;
@@ -640,12 +655,8 @@ export default function CaptainPortal() {
       : vegFilter === "VEG" 
       ? item.isVeg === true 
       : item.isVeg === false;
-    return (matchesCategory || exactShortCodeMatch?.id === item.id) && matchesSearch && matchesVeg;
-  }).sort((a, b) => {
-    const aExact = exactShortCodeMatch?.id === a.id ? 1 : 0;
-    const bExact = exactShortCodeMatch?.id === b.id ? 1 : 0;
-    return bExact - aExact;
-  });
+    return (matchesCategory || isExactShortCode(item)) && matchesSearch && matchesVeg;
+  }).sort((a, b) => searchMatchRank(b) - searchMatchRank(a));
 
   const handleSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (event.key !== "Enter") return;
@@ -1196,7 +1207,7 @@ export default function CaptainPortal() {
 
                   return (
                     <div
-                      key={`${item._cartKey || item.id}-${idx}`}
+                      key={`${item._cartKey || item.id}::${item.name}::${item.category}::${idx}`}
                       className={`p-3 rounded-xl border flex items-center justify-between transition-all ${
                         qtyInCart > 0
                           ? "bg-amber-50/60 border-[#A18D6D] ring-1 ring-[#A18D6D]"
