@@ -54,6 +54,13 @@ export function normalizeTableCodeForSection(value: string, section: Pick<TableS
 
 export function formatPosTableLabel(tableNumber: string, sectionName: string): string {
   const code = normalizeTableCodeForSection(tableNumber, sectionName);
+  const secUpper = String(sectionName || '').toUpperCase();
+  if (secUpper.includes('TERRACE') && !secUpper.includes('GARDEN')) {
+    if (code === 'HOME') return 'T-1';
+    if (code === 'T1') return 'T-2';
+    if (code === 'T2') return 'T-3';
+    if (code === 'T3') return 'T-4';
+  }
   const match = code.match(/^([A-Z]+)(\d+)$/);
   if (match) {
     const prefix = match[1];
