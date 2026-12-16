@@ -3708,13 +3708,13 @@ export default function PetpoojaPOSPage() {
       {editBillModal.isOpen && editBillModal.ord && (() => {
         const oldFin = getSettledOrderFinancials(editBillModal.ord);
         const newSubtotal = Math.round(editBillModal.items.reduce((s, it) => s + Number(it.price || 0) * Number(it.qty || 0), 0));
-        const discountable = Math.round(editBillModal.items.reduce((s, it) => s + (it.ignore_discount === true ? 0 : Number(it.price || 0) * Number(it.qty || 0)), 0));
-        const cleanDisc = Math.min(discountable, Math.max(0, Math.round(Number(editBillModal.discount) || 0)));
+        const newAc = editBillModal.acCharge ? acAmount(newSubtotal, billing) : 0;
+        const newGst = Math.round((newSubtotal + newAc) * 0.05);
+        const newSc = editBillModal.serviceCharge ? Math.round(newSubtotal * 0.05) : 0;
+        const baseGrand = newSubtotal + newAc + newGst + newSc;
+        const cleanDisc = Math.min(baseGrand, Math.max(0, Math.round(Number(editBillModal.discount) || 0)));
+        const newGrand = Math.max(0, baseGrand - cleanDisc);
         const net = Math.max(0, newSubtotal - cleanDisc);
-        const newAc = editBillModal.acCharge ? acAmount(net, billing) : 0;
-        const newGst = Math.round((net + newAc) * 0.05);
-        const newSc = editBillModal.serviceCharge ? Math.round(net * 0.05) : 0;
-        const newGrand = net + newAc + newGst + newSc;
         const diff = newGrand - oldFin.grandTotal;
         const q = editBillModal.search.trim().toLowerCase();
         const menuMatches = q

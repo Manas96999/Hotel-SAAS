@@ -218,7 +218,7 @@ export async function POST(req: Request) {
         const name = String(it.name || '').replace(/[<>]/g, '').trim().slice(0, 160);
         const qty = Math.round(Number(it.qty ?? it.quantity ?? 0) * 100) / 100;
         const price = Number(it.price);
-        if (!name || !Number.isFinite(qty) || qty <= 0 || qty > 100 || !Number.isFinite(price) || price < 0 || price > 100000) continue;
+        if (!name || !Number.isFinite(qty) || qty <= 0 || (!isStaff && qty > 100) || !Number.isFinite(price) || price < 0 || price > 100000) continue;
         cleanItems.push({
           id: String(it.id || `edited-${i}`).trim().slice(0, 80),
           name,
@@ -286,24 +286,24 @@ export async function POST(req: Request) {
       const requestedDiscount = editSettledBill.discount !== undefined
         ? Number(editSettledBill.discount)
         : Number(existingSInfo?.discount ?? 0);
-      const cleanDiscount = Math.min(discountable, Math.max(0, Math.round(Number.isFinite(requestedDiscount) ? requestedDiscount : 0)));
-      const prevDiscount = Number(existingSInfo?.discount ?? 0);
-      if (!isOwner && cleanDiscount > prevDiscount && discountable > 0 && cleanDiscount * 100 > discountable * STAFF_MAX_DISCOUNT_PCT) {
-        return fail(`Discount above ${STAFF_MAX_DISCOUNT_PCT}% needs owner approval.`, 403);
-      }
-
-      const net = subtotal - cleanDiscount;
       const billing = await loadBilling();
       const applyAcFlag = editSettledBill.acCharge !== undefined
         ? editSettledBill.acCharge !== false
         : existingSInfo ? Number(existingSInfo.ac_charge || 0) > 0 : billing.acEnabled;
-      const cleanAc = applyAcFlag ? acAmount(net, billing) : 0;
-      const gst = Math.round((net + cleanAc) * GST_RATE);
+      const cleanAc = applyAcFlag ? acAmount(subtotal, billing) : 0;
+      const gst = Math.round((subtotal + cleanAc) * GST_RATE);
       const applyScFlag = editSettledBill.serviceCharge !== undefined
         ? Number(editSettledBill.serviceCharge) > 0
         : Number(existingSInfo?.service_charge || 0) > 0;
-      const cleanServiceCharge = applyScFlag ? Math.round(net * SERVICE_CHARGE_RATE) : 0;
-      const grandTotal = net + cleanAc + gst + cleanServiceCharge;
+      const cleanServiceCharge = applyScFlag ? Math.round(subtotal * SERVICE_CHARGE_RATE) : 0;
+      const baseGrand = subtotal + cleanAc + gst + cleanServiceCharge;
+      const cleanDiscount = Math.min(baseGrand, Math.max(0, Math.round(Number.isFinite(requestedDiscount) ? requestedDiscount : 0)));
+      const prevDiscount = Number(existingSInfo?.discount ?? 0);
+      if (!isOwner && cleanDiscount > prevDiscount && discountable > 0 && cleanDiscount * 100 > discountable * STAFF_MAX_DISCOUNT_PCT) {
+        return fail(`Discount above ${STAFF_MAX_DISCOUNT_PCT}% needs owner approval.`, 403);
+      }
+      const net = Math.max(0, subtotal - cleanDiscount);
+      const grandTotal = Math.max(0, baseGrand - cleanDiscount);
 
       const validEditMethods = ['UPI', 'CASH', 'SWIGGY', 'ZOMATO', 'SPLIT'];
       const cleanPaymentMethod = validEditMethods.includes(editSettledBill.paymentMethod)
