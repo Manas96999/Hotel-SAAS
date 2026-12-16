@@ -321,6 +321,8 @@ export default function CaptainPortal() {
   }, [categories, activeCategory]);
 
   // Cart Helpers
+  const lastAddedCartKeyRef = React.useRef<string | null>(null);
+
   const addToCart = (item: any) => {
     const sourceName = item.menuBaseName || item.name;
     const choices = getMenuNameChoices(sourceName);
@@ -329,11 +331,13 @@ export default function CaptainPortal() {
       toast.error("Choose the dish option before adding it");
       return;
     }
-    const cartKey = choices.length ? `${item.id}::${selectedName}` : String(item.id);
+    const cartKey = item._cartKey || (choices.length ? `${item.id}::${selectedName}` : String(item.id));
     const selectedItem = { ...item, name: selectedName, menuBaseName: sourceName, _cartKey: cartKey };
     if (typeof window !== 'undefined' && 'vibrate' in navigator) {
       navigator.vibrate(15);
     }
+    lastAddedCartKeyRef.current = cartKey;
+    setSearchQuery("");
     setCart(prev => ({
       ...prev,
       [cartKey]: {
@@ -620,7 +624,48 @@ export default function CaptainPortal() {
       ? item.isVeg === true 
       : item.isVeg === false;
     return (matchesCategory || exactShortCodeMatch?.id === item.id) && matchesSearch && matchesVeg;
+  }).sort((a, b) => {
+    const aExact = exactShortCodeMatch?.id === a.id ? 1 : 0;
+    const bExact = exactShortCodeMatch?.id === b.id ? 1 : 0;
+    return bExact - aExact;
   });
+
+  const handleSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== "Enter") return;
+    if (!normalizedSearch && lastAddedCartKeyRef.current && cart[lastAddedCartKeyRef.current]) {
+      event.preventDefault();
+      addToCart(cart[lastAddedCartKeyRef.current].item);
+      return;
+    }
+    const topMatch = exactShortCodeMatch || (filteredMenuItems.length === 1 ? filteredMenuItems[0] : undefined);
+    if (!topMatch) return;
+    event.preventDefault();
+    addToCart(topMatch);
+    setSearchQuery("");
+  };
+
+  useEffect(() => {
+    if (!selectedTable) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "F3" || e.key === "F6") {
+        e.preventDefault();
+        if (Object.keys(cart).length > 0 && !isPunching) {
+          handlePunchKOT();
+        }
+        return;
+      }
+      if (e.key !== "Enter" || e.repeat) return;
+      const tag = (document.activeElement as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON") return;
+      const key = lastAddedCartKeyRef.current;
+      if (key && cart[key]) {
+        e.preventDefault();
+        addToCart(cart[key].item);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedTable, cart, isPunching]);
 
   const selectedGroup = selectedTable ? tableGroups[selectedTable] : null;
 
@@ -1004,9 +1049,11 @@ export default function CaptainPortal() {
                 <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" size={17} />
                 <input
                   type="text"
+                  autoFocus
                   placeholder="Search dishes or short code (e.g. vh, mb)..."
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
+                  onKeyDown={handleSearchKeyDown}
                   className="w-full pl-10 pr-4 py-2.5 text-sm bg-white border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-gray-900/10 shadow-xs"
                 />
               </div>
