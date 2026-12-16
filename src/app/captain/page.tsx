@@ -940,33 +940,33 @@ export default function CaptainPortal() {
       {selectedTable && (
         <div className="flex-1 flex flex-col bg-gray-50 max-w-4xl mx-auto w-full pb-28">
           {/* Table Header Bar */}
-          <div className="bg-white border-b border-gray-200 p-3.5 px-4 sticky top-14 z-30 flex items-center justify-between shadow-xs">
-            <div className="flex items-center gap-3">
+          <div className="bg-white border-b border-gray-200 p-2.5 sm:p-3.5 px-3 sm:px-4 sticky top-14 z-30 flex flex-wrap items-center justify-between gap-2 shadow-xs">
+            <div className="flex items-center gap-2 min-w-0">
               <button
                 onClick={() => setSelectedTable(null)}
-                className="p-2 hover:bg-gray-100 rounded-xl text-gray-700"
+                className="p-1.5 hover:bg-gray-100 rounded-xl text-gray-700 shrink-0"
               >
                 <ArrowLeft size={20} />
               </button>
-              <div>
-                <h2 className="text-xl font-black text-gray-900 flex items-center gap-2 font-mono">
-                  {getCaptainTableLabel(selectedTable)}
+              <div className="min-w-0">
+                <h2 className="text-lg sm:text-xl font-black text-gray-900 flex items-center gap-1.5 font-mono whitespace-nowrap">
+                  <span>{getCaptainTableLabel(selectedTable)}</span>
                   {selectedGroup ? (
-                    <span className="text-xs bg-blue-100 text-blue-800 font-bold px-2 py-0.5 rounded-full">
+                    <span className="text-[11px] bg-blue-100 text-blue-800 font-bold px-2 py-0.5 rounded-full whitespace-nowrap">
                       ₹{selectedGroup.total} Running
                     </span>
                   ) : (
-                    <span className="text-xs bg-green-100 text-green-800 font-bold px-2 py-0.5 rounded-full">
+                    <span className="text-[11px] bg-green-100 text-green-800 font-bold px-2 py-0.5 rounded-full whitespace-nowrap">
                       New Seating
                     </span>
                   )}
                 </h2>
-                <p className="text-[11px] text-gray-500">Captain: {selectedCaptain}</p>
+                <p className="text-[11px] text-gray-500 truncate">Captain: {selectedCaptain}</p>
               </div>
             </div>
 
             {/* Table Actions Menu */}
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 shrink-0">
               {selectedGroup && (
                 <>
                   <button
