@@ -72,8 +72,8 @@ export const BRAND = {
   rawPhone,
   email: clean(process.env.NEXT_PUBLIC_HOTEL_EMAIL, ''),
   hours: clean(process.env.NEXT_PUBLIC_HOTEL_HOURS, '11:00 AM – 11:00 PM'),
-  gstin: clean(process.env.NEXT_PUBLIC_HOTEL_GSTIN, ''),
-  fssai: clean(process.env.NEXT_PUBLIC_HOTEL_FSSAI, ''),
+  gstin: clean(process.env.NEXT_PUBLIC_HOTEL_GSTIN, '27CHUPN9159E1ZK'),
+  fssai: clean(process.env.NEXT_PUBLIC_HOTEL_FSSAI, '11521045000123'),
 
   upiId: clean(process.env.NEXT_PUBLIC_UPI_VPA, rawPhone !== '0000000000' ? `${rawPhone}@okaxis` : 'hotel@okaxis'),
   siteUrl,
