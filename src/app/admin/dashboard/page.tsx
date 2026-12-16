@@ -6,6 +6,7 @@ import { TrendingUp, Tag, DollarSign, Activity, Clock, Receipt, Download } from 
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { consolidateOrders, ConsolidatedBill } from "@/lib/orderConsolidation";
 import { BRAND } from "@/lib/brand";
+import { DEFAULT_TABLE_SECTIONS, formatPosTableLabel, getSectionNameForTable, TableSection } from "@/lib/tableConfig";
 
 export default function Dashboard() {
   const [stats, setStats] = useState({
@@ -249,7 +250,7 @@ export default function Dashboard() {
               <div className="space-y-4">
                 {recentOrders.map((bill, idx) => {
                    const paidTimeStr = new Date(bill.settled_at || bill.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                   const formattedTable = bill.table_number.match(/^(Swiggy|Zomato|Takeaway)/i) ? bill.table_number : `Table ${bill.table_number}`;
+                   const formattedTable = bill.table_number.match(/^(Swiggy|Zomato|Takeaway)/i) ? bill.table_number : formatPosTableLabel(bill.table_number, getSectionNameForTable(bill.table_number, sections));
                    
                    return (
                      <div key={idx} className="flex justify-between items-center p-3.5 rounded-xl bg-gray-50 border border-gray-100 hover:bg-gray-100/70 transition">
