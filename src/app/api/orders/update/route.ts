@@ -218,7 +218,7 @@ export async function POST(req: Request) {
         const name = String(it.name || '').replace(/[<>]/g, '').trim().slice(0, 160);
         const qty = Math.round(Number(it.qty ?? it.quantity ?? 0) * 100) / 100;
         const price = Number(it.price);
-        if (!name || !Number.isFinite(qty) || qty <= 0 || (!isStaff && qty > 100) || !Number.isFinite(price) || price < 0 || price > 100000) continue;
+        if (!name || !Number.isFinite(qty) || qty <= 0 || (!isAuthorizedStaff && qty > 100) || !Number.isFinite(price) || price < 0 || price > 100000) continue;
         cleanItems.push({
           id: String(it.id || `edited-${i}`).trim().slice(0, 80),
           name,
