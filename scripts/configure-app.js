@@ -1,6 +1,11 @@
 const fs = require('fs');
 const path = require('path');
-const sharp = require('sharp');
+let sharp = null;
+try {
+  sharp = require('sharp');
+} catch {
+  console.warn('sharp not found, falling back to direct icon copy');
+}
 
 const target = (process.argv[2] || 'pos').toLowerCase();
 
@@ -76,6 +81,11 @@ if (fs.existsSync(gradlePath)) {
     /applicationId\s+["'][^"']+["']/,
     `applicationId "${cfg.appId}"`
   );
+  const runNumber = parseInt(process.env.GITHUB_RUN_NUMBER || '', 10);
+  if (Number.isFinite(runNumber) && runNumber > 0) {
+    gradleContent = gradleContent.replace(/versionCode\s+\d+/, `versionCode ${runNumber}`);
+    gradleContent = gradleContent.replace(/versionName\s+["'][^"']+["']/, `versionName "1.0.${runNumber}"`);
+  }
   fs.writeFileSync(gradlePath, gradleContent);
   console.log(`✓ Updated build.gradle with applicationId: "${cfg.appId}"`);
 }
@@ -104,9 +114,14 @@ async function updateAndroidIcons() {
     for (const [folder, size] of Object.entries(mipmaps)) {
       const targetFolder = path.join(resDir, folder);
       if (fs.existsSync(targetFolder)) {
-        await sharp(srcIcon).resize(size, size).toFile(path.join(targetFolder, 'ic_launcher.png'));
-        await sharp(srcIcon).resize(size, size).toFile(path.join(targetFolder, 'ic_launcher_round.png'));
-        await sharp(srcIcon).resize(size, size).toFile(path.join(targetFolder, 'ic_launcher_foreground.png'));
+        for (const fileName of ['ic_launcher.png', 'ic_launcher_round.png', 'ic_launcher_foreground.png']) {
+          const outPath = path.join(targetFolder, fileName);
+          if (sharp) {
+            await sharp(srcIcon).resize(size, size).toFile(outPath);
+          } else {
+            fs.copyFileSync(srcIcon, outPath);
+          }
+        }
       }
     }
     const anyDpiDir = path.join(resDir, 'mipmap-anydpi-v26');
@@ -114,10 +129,17 @@ async function updateAndroidIcons() {
       const xmlPath = path.join(anyDpiDir, xmlName);
       if (fs.existsSync(xmlPath)) fs.unlinkSync(xmlPath);
     }
+    const drawableV24 = path.join(resDir, 'drawable-v24', 'ic_launcher_foreground.xml');
+    if (fs.existsSync(drawableV24)) fs.unlinkSync(drawableV24);
     console.log(`✓ Updated Android launcher icons for ${cfg.appName} using ${cfg.iconSrc}`);
+  } else {
+    throw new Error(`Missing icon source or res dir: ${srcIcon}`);
   }
 }
 
 updateAndroidIcons().then(() => {
   console.log(`\n🎉 Successfully configured build target for: ${cfg.appName} (${cfg.appId})\n`);
-}).catch(console.error);
+}).catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

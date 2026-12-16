@@ -24,7 +24,15 @@ jobs:
           cache: 'npm'
 
       - name: Install Dependencies
-        run: npm ci || npm install
+        run: |
+          npm ci || npm install
+          npm install --no-save sharp
+
+      - name: Cache Android Debug Keystore
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: android-debug-keystore-v1
 
       - name: Setup Java JDK
         uses: actions/setup-java@v4
