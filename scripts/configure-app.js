@@ -40,9 +40,10 @@ let capConfig = {};
 try {
   capConfig = JSON.parse(fs.readFileSync(capConfigPath, 'utf8'));
 } catch (e) {
-  capConfig = { webDir: "public", bundledWebRuntime: false };
+  capConfig = { webDir: "apk-web", bundledWebRuntime: false };
 }
 
+capConfig.webDir = "apk-web";
 capConfig.appId = cfg.appId;
 capConfig.appName = cfg.appName;
 capConfig.server = {

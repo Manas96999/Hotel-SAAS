@@ -1,7 +1,7 @@
 {
   "appId": "com.whitebliss.pos",
   "appName": "Bliss POS",
-  "webDir": "public",
+  "webDir": "apk-web",
   "bundledWebRuntime": false,
   "server": {
     "url": "https://food-qr-gilt.vercel.app/pos",
