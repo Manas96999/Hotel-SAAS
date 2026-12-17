@@ -355,7 +355,12 @@ export default function CaptainPortal() {
     setCart(prev => ({
       ...prev,
       [cartKey]: {
-        item: selectedItem,
+        item: {
+          ...selectedItem,
+          ...(selectedItem.note || prev[cartKey]?.item?.note
+            ? { note: selectedItem.note || prev[cartKey]?.item?.note }
+            : {}),
+        },
         qty: (prev[cartKey]?.qty || 0) + 1
       }
     }));
@@ -442,7 +447,8 @@ export default function CaptainPortal() {
       name: c.item.name,
       price: c.item.price,
       qty: c.qty,
-      image: null
+      image: null,
+      ...(c.item?.note && String(c.item.note).trim() ? { note: String(c.item.note).trim() } : {}),
     }));
 
     if (cookingNotes.trim()) {
