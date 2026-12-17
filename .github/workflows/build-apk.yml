@@ -73,6 +73,19 @@ jobs:
           APKSIGNER=$(ls -d ${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n1)
           if [ -x "$APKSIGNER" ]; then "$APKSIGNER" verify --print-certs Bliss-Captain.apk; fi
 
+      - name: Build Bliss Admin App
+        run: |
+          node scripts/configure-app.js admin
+          npx cap sync android
+          cd android
+          chmod +x ./gradlew
+          ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk "../White Bliss-Admin.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk ../Bliss-Admin.apk
+          cd ..
+          APKSIGNER=$(ls -d ${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n1)
+          if [ -x "$APKSIGNER" ]; then "$APKSIGNER" verify --print-certs Bliss-Admin.apk; fi
+
       - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -80,15 +93,17 @@ jobs:
           path: |
             White Bliss-POS.apk
             White Bliss-Captain.apk
+            White Bliss-Admin.apk
             Bliss-POS.apk
             Bliss-Captain.apk
+            Bliss-Admin.apk
 
-      - name: Create GitHub Release with Both APKs
+      - name: Create GitHub Release with All APKs
         uses: softprops/action-gh-release@v2
         if: github.ref == 'refs/heads/main'
         with:
           tag_name: v1.0.${{ github.run_number }}
-          name: "Hotel White Bliss v1.0.${{ github.run_number }} (POS & Captain)"
+          name: "Hotel White Bliss v1.0.${{ github.run_number }} (POS, Captain & Admin)"
           body: |
             ### 🏨 Hotel White Bliss — Dedicated Android APKs
             
@@ -101,10 +116,17 @@ jobs:
                - File: `White Bliss-POS.apk`
                - Opens directly to: `/pos`
                - Features: Central POS terminal, live kitchen monitor, cash tender calculator, dynamic counter UPI QR, split payments, 80mm GST printing, Day Register.
+
+            3. **👑 Bliss Admin (Owner Backoffice App)**
+               - File: `White Bliss-Admin.apk`
+               - Opens directly to: `/admin/dashboard`
+               - Features: Live analytics dashboard, Daily Collection / Day Close, Expenses, Sales Report, Guest CRM, Due Payments, Menu Builder.
           files: |
             White Bliss-POS.apk
             White Bliss-Captain.apk
+            White Bliss-Admin.apk
             Bliss-POS.apk
             Bliss-Captain.apk
+            Bliss-Admin.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -23,12 +23,19 @@ const configs = {
     url: 'https://food-qr-gilt.vercel.app/captain',
     scheme: 'com.hotelwhitebliss.captain',
     iconSrc: 'icon-captain-512.png'
+  },
+  admin: {
+    appId: 'com.whitebliss.admin',
+    appName: 'Bliss Admin',
+    url: 'https://food-qr-gilt.vercel.app/admin/dashboard',
+    scheme: 'com.whitebliss.admin',
+    iconSrc: 'icon-owner-512.png'
   }
 };
 
 const cfg = configs[target];
 if (!cfg) {
-  console.error(`Unknown target: ${target}. Use 'pos' or 'captain'.`);
+  console.error(`Unknown target: ${target}. Use 'pos', 'captain', or 'admin'.`);
   process.exit(1);
 }
 
