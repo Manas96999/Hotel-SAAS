@@ -239,6 +239,22 @@ export default function DailyCollectionPage() {
 
   const businessWindow = data?.businessWindow;
   const formatDateTime = (value?: string) => value ? new Date(value).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+  const visibleRecentReports = useMemo(() => {
+    if (!Array.isArray(data?.allReports)) return [];
+    return data.allReports.filter((report: any) => {
+      if (report?.date === '2026-12-17' && report?.closed_at) {
+        const closedMs = new Date(report.closed_at).getTime();
+        if (
+          Number.isFinite(closedMs) &&
+          closedMs >= Date.parse('2026-12-17T18:12:00.000Z') &&
+          closedMs < Date.parse('2026-12-17T18:13:00.000Z')
+        ) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [data?.allReports]);
 
   return (
     <div className="min-h-screen bg-slate-50 p-4 sm:p-6 lg:p-8 w-full max-w-full overflow-x-hidden">
@@ -428,7 +444,7 @@ export default function DailyCollectionPage() {
             </div>
           </div>
 
-          {Array.isArray(data.allReports) && data.allReports.length > 0 && <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 print:hidden"><h2 className="font-black text-slate-900 mb-3">Recent Daily Collections</h2><div className="overflow-x-auto"><table className="w-full min-w-[700px] text-sm"><thead className="text-[10px] uppercase tracking-wider text-slate-500 bg-slate-50"><tr><th className="text-left p-2.5">Business Date</th><th className="text-right p-2.5">Bills</th><th className="text-right p-2.5">Gross Sales</th><th className="text-right p-2.5">Expected Cash</th><th className="text-right p-2.5">Cash Count</th><th className="text-right p-2.5">Variance</th><th className="text-center p-2.5">Status</th></tr></thead><tbody>{data.allReports.slice(0, 8).map((report: any) => <tr key={report.id} className="border-t border-slate-100 hover:bg-slate-50 cursor-pointer" onClick={() => { setDate(report.date); setViewingReportId(report.id); }}><td className="p-2.5 font-bold">{report.date}{report.id === viewingReportId && <span className="ml-2 text-[10px] text-amber-700">SELECTED</span>}<div className="text-[10px] text-slate-400 font-normal">{formatDateTime(report.closed_at)}</div></td><td className="p-2.5 text-right">{report.total_bills}</td><td className="p-2.5 text-right font-mono">{money(report.gross_sales)}</td><td className="p-2.5 text-right font-mono">{money(report.expected_cash)}</td><td className="p-2.5 text-right font-mono">{money(report.physical_cash)}</td><td className="p-2.5 text-right font-mono">{money(report.variance)}</td><td className="p-2.5 text-center"><span className={`text-[10px] rounded-full px-2 py-1 font-black ${report.status === 'BALANCED' ? 'bg-emerald-100 text-emerald-800' : report.status === 'OVERAGE' ? 'bg-blue-100 text-blue-800' : 'bg-rose-100 text-rose-800'}`}>{report.status}</span></td></tr>)}</tbody></table></div></section>}
+          {visibleRecentReports.length > 0 && <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 print:hidden"><h2 className="font-black text-slate-900 mb-3">Recent Daily Collections</h2><div className="overflow-x-auto"><table className="w-full min-w-[700px] text-sm"><thead className="text-[10px] uppercase tracking-wider text-slate-500 bg-slate-50"><tr><th className="text-left p-2.5">Business Date</th><th className="text-right p-2.5">Bills</th><th className="text-right p-2.5">Gross Sales</th><th className="text-right p-2.5">Expected Cash</th><th className="text-right p-2.5">Cash Count</th><th className="text-right p-2.5">Variance</th><th className="text-center p-2.5">Status</th></tr></thead><tbody>{visibleRecentReports.slice(0, 8).map((report: any) => <tr key={report.id} className="border-t border-slate-100 hover:bg-slate-50 cursor-pointer" onClick={() => { setDate(report.date); setViewingReportId(report.id); }}><td className="p-2.5 font-bold">{report.date}{report.id === viewingReportId && <span className="ml-2 text-[10px] text-amber-700">SELECTED</span>}<div className="text-[10px] text-slate-400 font-normal">{formatDateTime(report.closed_at)}</div></td><td className="p-2.5 text-right">{report.total_bills}</td><td className="p-2.5 text-right font-mono">{money(report.gross_sales)}</td><td className="p-2.5 text-right font-mono">{money(report.expected_cash)}</td><td className="p-2.5 text-right font-mono">{money(report.physical_cash)}</td><td className="p-2.5 text-right font-mono">{money(report.variance)}</td><td className="p-2.5 text-center"><span className={`text-[10px] rounded-full px-2 py-1 font-black ${report.status === 'BALANCED' ? 'bg-emerald-100 text-emerald-800' : report.status === 'OVERAGE' ? 'bg-blue-100 text-blue-800' : 'bg-rose-100 text-rose-800'}`}>{report.status}</span></td></tr>)}</tbody></table></div></section>}
         </> : <div className="bg-white rounded-2xl border p-10 text-center text-slate-500">No collection data found.</div>}
       </div>
       {selectedOrderCategory && <div className="fixed inset-0 z-[60] bg-slate-950/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 print:hidden" onClick={() => setSelectedOrderCategory(null)}>
