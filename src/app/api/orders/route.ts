@@ -241,9 +241,16 @@ export async function POST(req: Request) {
       throw new Error(`Order insert failed: ${insertError?.message || 'no row returned'}`);
     }
 
-    // 7. After the response is sent: instant screen refresh + stock deduction (not on the guest's critical path)
+    // 7. Ping open screens immediately (non-blocking ~300ms cap) so POS/Kitchen detect Captain KOTs right away;
+    //    stock deduction remains in after() off the critical path.
+    try {
+      await Promise.race([
+        broadcastPing('orders', { table: cleanTableNumber, event: initialStatus === 'awaiting_approval' ? 'approval' : 'new' }),
+        new Promise((resolve) => setTimeout(resolve, 300)),
+      ]);
+    } catch {}
+
     after(async () => {
-      await broadcastPing('orders', { table: cleanTableNumber, event: initialStatus === 'awaiting_approval' ? 'approval' : 'new' });
       if (initialStatus === 'received') {
         try {
           await mutateInventory(() => depleteStockForOrderItems(orderNumber, validatedItems));

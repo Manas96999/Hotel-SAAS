@@ -27,7 +27,10 @@ const POS_KOT_INTENTS_KEY = "wb_pos_kot_intents_v1";
 const KOT_PRINT_PENDING_TTL_MS = 2 * 60 * 1000;
 const KOT_PRINT_RETRY_DELAY_MS = 30 * 1000;
 const POS_KOT_INTENT_TTL_MS = 3 * 60 * 1000;
+const QZ_PRINTER_CACHE_TTL_MS = 60 * 1000;
 let qzSecurityConfigured = false;
+let qzPrintersCache: { list: string[]; fetchedAt: number } | null = null;
+let qzConnectPromise: Promise<any> | null = null;
 
 type KotPrintRecord = {
   state: "pending" | "printed" | "failed";
@@ -307,6 +310,33 @@ export async function detectQzPrinters(): Promise<string[]> {
   }
 }
 
+async function ensureQzConnected(): Promise<any> {
+  const qz = await getQzTray();
+  if (qz.websocket.isActive()) return qz;
+  if (!qzConnectPromise) {
+    qzConnectPromise = qz.websocket.connect().finally(() => {
+      qzConnectPromise = null;
+    });
+  }
+  await qzConnectPromise;
+  return qz;
+}
+
+async function getQzPrinterList(qz: any, forceFresh = false): Promise<string[]> {
+  const now = Date.now();
+  if (!forceFresh && qzPrintersCache && now - qzPrintersCache.fetchedAt < QZ_PRINTER_CACHE_TTL_MS) {
+    return qzPrintersCache.list;
+  }
+  const availablePrinters = await qz.printers.find();
+  const printerList = Array.isArray(availablePrinters)
+    ? availablePrinters.map((printer: unknown) => String(printer))
+    : availablePrinters
+      ? [String(availablePrinters)]
+      : [];
+  qzPrintersCache = { list: printerList, fetchedAt: Date.now() };
+  return printerList;
+}
+
 export async function printViaQZTray(
   type: PrintType,
   printData: QzPrintData,
@@ -322,22 +352,25 @@ export async function printViaQZTray(
     : settings.billingPrinter;
 
   try {
-    const qz = await getQzTray();
-    if (!qz.websocket.isActive()) {
-      await qz.websocket.connect();
-    }
+    const qz = await ensureQzConnected();
 
     // Resolve from the complete printer list and require an exact match. Never let a
     // missing target silently resolve to the other station's printer.
-    const availablePrinters = await qz.printers.find();
-    const printerList = Array.isArray(availablePrinters)
-      ? availablePrinters.map((printer: unknown) => String(printer))
-      : availablePrinters
-        ? [String(availablePrinters)]
-        : [];
-    const foundPrinter = printerList.find(
-      (printer: string) => printer.trim().toLowerCase() === resolvedPrinterName.trim().toLowerCase(),
-    );
+    const matchTarget = (list: string[]) =>
+      list.find(
+        (printer: string) => printer.trim().toLowerCase() === resolvedPrinterName.trim().toLowerCase(),
+      );
+
+    const usedCache = Boolean(qzPrintersCache && Date.now() - qzPrintersCache.fetchedAt < QZ_PRINTER_CACHE_TTL_MS);
+    let printerList = await getQzPrinterList(qz, false);
+    let foundPrinter = matchTarget(printerList);
+
+    if (!foundPrinter && usedCache) {
+      qzPrintersCache = null;
+      printerList = await getQzPrinterList(qz, true);
+      foundPrinter = matchTarget(printerList);
+    }
+
     if (!foundPrinter) {
       throw new Error(
         `Configured ${type === "kot" ? "Kitchen" : "Billing"} printer "${resolvedPrinterName}" was not found. Print cancelled to prevent routing to another printer.`,
@@ -350,6 +383,7 @@ export async function printViaQZTray(
     );
     await qz.print(config, [printData]);
   } catch (err) {
+    qzPrintersCache = null;
     console.error("QZ Tray printing failed:", err);
     throw err;
   }
@@ -971,30 +1005,57 @@ export async function dispatchKitchenKotPrint(
   let currentDestination: "kitchen" | "billing" = kitchenOk ? "billing" : "kitchen";
 
   try {
-    if (!kitchenOk) {
-      currentDestination = "kitchen";
-      if (settings.silentBridgeEnabled) {
-        await printViaQZTray(type, buildKitchenEscPosText(payload), "kitchen");
-      } else if (!openBrowserPrintWindow(kitchenHtml)) {
-        throw new Error("Please allow popups to print Kitchen KOT");
-      }
-      markKotDestinationPrinted(printId, "kitchen");
-      kitchenOk = true;
-    }
+    if (settings.silentBridgeEnabled && billingCopyRequired && !kitchenOk && !billingOk) {
+      const [kitchenRes, billingRes] = await Promise.allSettled([
+        printViaQZTray(type, buildKitchenEscPosText(payload), "kitchen"),
+        printViaQZTray(type, buildBillingEscPosText(payload), "billing"),
+      ]);
 
-    if (billingCopyRequired && !billingOk) {
-      currentDestination = "billing";
-      if (settings.silentBridgeEnabled) {
-        await printViaQZTray(type, buildBillingEscPosText(payload), "billing");
-      } else if (!openBrowserPrintWindow(billingHtml)) {
-        throw new Error("Please allow popups to print Billing Counter KOT");
+      if (kitchenRes.status === "fulfilled") {
+        markKotDestinationPrinted(printId, "kitchen");
+        kitchenOk = true;
       }
-      markKotDestinationPrinted(printId, "billing");
-      billingOk = true;
-    } else if (!billingOk) {
-      // Same physical printer or the optional counter copy is disabled.
-      markKotDestinationPrinted(printId, "billing");
-      billingOk = true;
+      if (billingRes.status === "fulfilled") {
+        markKotDestinationPrinted(printId, "billing");
+        billingOk = true;
+      }
+
+      if (kitchenRes.status === "rejected" || billingRes.status === "rejected") {
+        currentDestination = kitchenRes.status === "rejected" ? "kitchen" : "billing";
+        const firstErr =
+          kitchenRes.status === "rejected"
+            ? kitchenRes.reason
+            : billingRes.status === "rejected"
+              ? billingRes.reason
+              : new Error("Unknown print error");
+        throw firstErr;
+      }
+    } else {
+      if (!kitchenOk) {
+        currentDestination = "kitchen";
+        if (settings.silentBridgeEnabled) {
+          await printViaQZTray(type, buildKitchenEscPosText(payload), "kitchen");
+        } else if (!openBrowserPrintWindow(kitchenHtml)) {
+          throw new Error("Please allow popups to print Kitchen KOT");
+        }
+        markKotDestinationPrinted(printId, "kitchen");
+        kitchenOk = true;
+      }
+
+      if (billingCopyRequired && !billingOk) {
+        currentDestination = "billing";
+        if (settings.silentBridgeEnabled) {
+          await printViaQZTray(type, buildBillingEscPosText(payload), "billing");
+        } else if (!openBrowserPrintWindow(billingHtml)) {
+          throw new Error("Please allow popups to print Billing Counter KOT");
+        }
+        markKotDestinationPrinted(printId, "billing");
+        billingOk = true;
+      } else if (!billingOk) {
+        // Same physical printer or the optional counter copy is disabled.
+        markKotDestinationPrinted(printId, "billing");
+        billingOk = true;
+      }
     }
 
     if (kitchenOk && billingOk) {
