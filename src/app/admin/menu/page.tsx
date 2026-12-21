@@ -4,7 +4,9 @@ import { DEFAULT_MENU_ITEMS } from "@/lib/defaultMenu";
 import React, { useState, useEffect } from "react";
 import toast from "react-hot-toast";
 import { inferIsVeg } from "@/lib/inferVeg";
-import { Plus, Trash2, Edit2, Image as ImageIcon, Save, X, Search, CheckCircle2, XCircle, Tag, Utensils } from "lucide-react";
+import { Plus, Trash2, Edit2, Image as ImageIcon, Save, X, Search, CheckCircle2, XCircle, Tag, Utensils, Download } from "lucide-react";
+import { jsPDF } from "jspdf";
+import autoTable from "jspdf-autotable";
 import { v4 as uuidv4 } from "uuid";
 import { generateShortCode } from "@/lib/menuSource";
 import { BRAND } from "@/lib/brand";
@@ -307,6 +309,78 @@ export default function MenuBuilder() {
   // Group items by category for structured layout
   const groupedCategories = (activeCategory === "ALL" ? categories : [activeCategory]).filter(Boolean);
 
+  const downloadMenuPdf = () => {
+    if (items.length === 0) {
+      toast.error("No menu items to export");
+      return;
+    }
+
+    const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+    const todayStr = new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+
+    doc.setFontSize(18);
+    doc.setFont("helvetica", "bold");
+    doc.text(`${BRAND.name} — Full Menu`, 14, 16);
+    doc.setFontSize(10);
+    doc.setFont("helvetica", "normal");
+    doc.setTextColor(100);
+    doc.text(`Generated on ${todayStr} • Total Dishes: ${items.length}`, 14, 22);
+    doc.setTextColor(0);
+
+    let startY = 28;
+    const allCats = Array.from(new Set(items.map((i) => i.section || "General"))).filter(Boolean);
+
+    allCats.forEach((cat) => {
+      const catItems = items.filter((i) => (i.section || "General") === cat);
+      if (catItems.length === 0) return;
+
+      if (startY > 265) {
+        doc.addPage();
+        startY = 16;
+      }
+
+      doc.setFontSize(12);
+      doc.setFont("helvetica", "bold");
+      doc.text(`${cat} (${catItems.length})`, 14, startY);
+
+      autoTable(doc, {
+        startY: startY + 2,
+        head: [["Code", "Dish Name", "Type", "Price (Rs.)", "Status"]],
+        body: catItems.map((it) => {
+          const code = [it.short_code, it.short_code_2]
+            .filter(Boolean)
+            .map((c) => String(c).trim().toUpperCase())
+            .join(" / ") || "—";
+          const isVeg = it.is_veg !== undefined ? Boolean(it.is_veg) : inferIsVeg(it.name, it.section);
+          const typeLabel = it.choice || (isVeg ? "Veg" : "Non-Veg");
+          return [
+            code,
+            String(it.name || ""),
+            typeLabel,
+            `Rs. ${Number(it.price || 0)}`,
+            it.is_available === false ? "Out of Stock" : "Available",
+          ];
+        }),
+        theme: "grid",
+        headStyles: { fillColor: [30, 27, 22], textColor: [255, 255, 255], fontSize: 9, fontStyle: "bold" },
+        bodyStyles: { fontSize: 8.5, textColor: [20, 20, 20] },
+        columnStyles: {
+          0: { cellWidth: 22 },
+          1: { cellWidth: 80 },
+          2: { cellWidth: 24 },
+          3: { cellWidth: 26, halign: "right" },
+          4: { cellWidth: 30 },
+        },
+        margin: { left: 14, right: 14 },
+      });
+
+      startY = ((doc as any).lastAutoTable?.finalY || startY + 12) + 8;
+    });
+
+    doc.save(`${BRAND.filePrefix}_Menu_${new Date().toISOString().slice(0, 10)}.pdf`);
+    toast.success("Menu PDF downloaded!");
+  };
+
   return (
     <div className="min-h-screen bg-gray-50 p-3 sm:p-6 lg:p-10 font-sans w-full max-w-full overflow-x-hidden">
       <div className="max-w-6xl mx-auto">
@@ -320,6 +394,13 @@ export default function MenuBuilder() {
             <p className="text-gray-500 text-xs sm:text-sm mt-0.5">Manage dishes, prices, and In-Stock / Sold-Out status.</p>
           </div>
           <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={downloadMenuPdf}
+              className="w-full sm:w-auto bg-amber-600 text-white px-4 py-2.5 sm:py-3 rounded-xl font-bold hover:bg-amber-700 transition active:scale-95 flex items-center justify-center gap-2 shadow-sm text-sm"
+            >
+              <Download size={17} /> Download Menu PDF
+            </button>
             <button
               onClick={async () => {
                 const byName = new Map(

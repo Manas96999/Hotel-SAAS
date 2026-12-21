@@ -44,22 +44,22 @@ export default function PosLoginPage() {
           <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-[#A18D6D] text-[#ffe27a]"><Monitor size={32} /></div>
           <span className="rounded-full border border-amber-700/60 bg-amber-950/40 px-3 py-1 text-xs font-black uppercase tracking-wide text-amber-400">POS Counter Login</span>
           <h1 className="mt-4 font-serif text-3xl font-bold">{BRAND.name}</h1>
-          <p className="mt-1 text-sm text-blue-200/80">Use the same owner ID and password as Admin</p>
+          <p className="mt-1 text-sm text-blue-200/80">Sign in with POS Counter credentials</p>
         </div>
 
         <label className="block space-y-2 text-sm font-bold">
-          <span>Owner Email / Username</span>
+          <span>POS Email / Username</span>
           <span className="flex items-center gap-3 rounded-xl border border-[#514736] bg-[#14120E] px-4 py-3 focus-within:border-amber-400">
             <Mail size={18} className="shrink-0 text-gray-400" />
-            <input aria-label="Owner Email / Username" autoComplete="username" type="text" value={email} onChange={e => setEmail(e.target.value)} className="min-w-0 flex-1 bg-transparent outline-none" required />
+            <input aria-label="POS Email / Username" autoComplete="username" type="text" value={email} onChange={e => setEmail(e.target.value)} className="min-w-0 flex-1 bg-transparent outline-none" required />
           </span>
         </label>
 
         <label className="block space-y-2 text-sm font-bold">
-          <span>Master Security Password</span>
+          <span>POS Counter Password</span>
           <span className="flex items-center gap-3 rounded-xl border border-[#514736] bg-[#14120E] px-4 py-3 focus-within:border-amber-400">
             <LockKeyhole size={18} className="shrink-0 text-gray-400" />
-            <input aria-label="Master Security Password" autoComplete="current-password" type={showPassword ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)} className="min-w-0 flex-1 bg-transparent outline-none" required />
+            <input aria-label="POS Counter Password" autoComplete="current-password" type={showPassword ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)} className="min-w-0 flex-1 bg-transparent outline-none" required />
             <button type="button" onClick={() => setShowPassword(value => !value)} aria-label={showPassword ? 'Hide password' : 'Show password'} className="text-gray-400 hover:text-white">{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button>
           </span>
         </label>
