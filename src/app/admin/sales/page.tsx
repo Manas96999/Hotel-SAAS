@@ -21,8 +21,9 @@ export default function SalesReport() {
   const [orders, setOrders] = useState<ConsolidatedBill[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Sub-tabs: 'orders' | 'zreports'
-  const [salesTab, setSalesTab] = useState<'orders' | 'zreports'>('orders');
+  // Sub-tabs: 'orders' | 'items' | 'zreports'
+  const [salesTab, setSalesTab] = useState<'orders' | 'items' | 'zreports'>('orders');
+  const [itemSearch, setItemSearch] = useState('');
   const [zReports, setZReports] = useState<any[]>([]);
   const [zReportsLoading, setZReportsLoading] = useState(false);
   const [selectedZReportModal, setSelectedZReportModal] = useState<any>(null);
@@ -455,6 +456,71 @@ export default function SalesReport() {
     }));
   }, [orders, startDate, endDate, dayStartHour]);
 
+  const itemSalesData = useMemo(() => {
+    const map = new Map<string, { name: string; qty: number; revenue: number; bills: number }>();
+    orders.forEach((bill) => {
+      const seenInBill = new Set<string>();
+      (bill.items || []).forEach((it) => {
+        const displayName = String(it?.name || '').trim();
+        if (!displayName) return;
+        const key = displayName.toLowerCase();
+        const qty = Number(it.qty || 0);
+        const price = Number(it.price || 0);
+        if (!Number.isFinite(qty) || qty <= 0) return;
+        const existing = map.get(key) || { name: displayName, qty: 0, revenue: 0, bills: 0 };
+        existing.qty += qty;
+        existing.revenue += qty * price;
+        if (!seenInBill.has(key)) {
+          existing.bills += 1;
+          seenInBill.add(key);
+        }
+        map.set(key, existing);
+      });
+    });
+    return Array.from(map.values())
+      .map((row) => ({
+        ...row,
+        qty: Math.round(row.qty * 100) / 100,
+        revenue: Math.round(row.revenue),
+        avgPrice: row.qty > 0 ? Math.round(row.revenue / row.qty) : 0,
+      }))
+      .sort((a, b) => b.qty - a.qty || b.revenue - a.revenue);
+  }, [orders]);
+
+  const filteredItemSales = useMemo(() => {
+    const q = itemSearch.trim().toLowerCase();
+    if (!q) return itemSalesData;
+    return itemSalesData.filter((item) => item.name.toLowerCase().includes(q));
+  }, [itemSalesData, itemSearch]);
+
+  const totalItemsQtySold = useMemo(
+    () => Math.round(filteredItemSales.reduce((acc, item) => acc + item.qty, 0) * 100) / 100,
+    [filteredItemSales],
+  );
+
+  const totalItemsRevenue = useMemo(
+    () => filteredItemSales.reduce((acc, item) => acc + item.revenue, 0),
+    [filteredItemSales],
+  );
+
+  const exportItemSalesCSV = () => {
+    if (filteredItemSales.length === 0) return toast.error("No item sales data to export");
+    let csvContent = "Rank,Dish Name,Qty Sold,Bills Count,Avg Price (Rs),Total Amount (Rs)\n";
+    filteredItemSales.forEach((item, idx) => {
+      const safeName = item.name.replace(/"/g, '""');
+      csvContent += `"${idx + 1}","${safeName}","${item.qty}","${item.bills}","${item.avgPrice}","${item.revenue}"\n`;
+    });
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.setAttribute("href", url);
+    link.setAttribute("download", `${BRAND.filePrefix}_Item_Sales_${startDate}_to_${endDate}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    toast.success("Item-Wise Sales CSV Exported!");
+  };
+
   return (
     <div className="min-h-screen bg-gray-50 p-3 sm:p-6 lg:p-10 font-sans w-full max-w-full overflow-x-hidden">
       <div className="max-w-7xl mx-auto">
@@ -473,7 +539,7 @@ export default function SalesReport() {
         </div>
 
         {/* Navigation Tabs */}
-        <div className="flex items-center gap-3 mb-6 border-b border-gray-200 pb-3">
+        <div className="flex flex-wrap items-center gap-3 mb-6 border-b border-gray-200 pb-3">
           <button
             onClick={() => setSalesTab('orders')}
             className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-sm transition ${
@@ -484,6 +550,17 @@ export default function SalesReport() {
           >
             <Receipt size={17} />
             Invoices & Orders Audit
+          </button>
+          <button
+            onClick={() => setSalesTab('items')}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-sm transition ${
+              salesTab === 'items'
+                ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-500/20'
+                : 'bg-white text-gray-600 hover:bg-gray-100 border border-gray-200'
+            }`}
+          >
+            <Filter size={17} />
+            Item-Wise Sales (Qty)
           </button>
           <button
             onClick={() => setSalesTab('zreports')}
@@ -505,7 +582,7 @@ export default function SalesReport() {
           </button>
         </div>
 
-        {salesTab === 'orders' ? (
+        {salesTab !== 'zreports' ? (
           <>
             {/* Filters */}
             <div className="bg-white p-5 rounded-2xl shadow-sm border border-gray-100 space-y-4 mb-6">
@@ -651,6 +728,99 @@ export default function SalesReport() {
               </div>
             </div>
 
+            {salesTab === 'items' ? (
+              <div className="space-y-6">
+                {/* Item-Wise KPI Cards */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="bg-white p-5 rounded-2xl shadow-sm border border-gray-100">
+                    <p className="text-gray-500 text-xs font-bold uppercase tracking-wider mb-1">Unique Items Sold</p>
+                    <p className="text-2xl lg:text-3xl font-black text-gray-900">{filteredItemSales.length}</p>
+                    <p className="text-[11px] text-gray-400 mt-1">{startDate} → {endDate}</p>
+                  </div>
+                  <div className="bg-white p-5 rounded-2xl shadow-sm border border-gray-100">
+                    <p className="text-gray-500 text-xs font-bold uppercase tracking-wider mb-1">Total Quantity Sold</p>
+                    <p className="text-2xl lg:text-3xl font-black text-emerald-600">{totalItemsQtySold}</p>
+                    <p className="text-[11px] text-gray-400 mt-1">Total plates / units across all bills</p>
+                  </div>
+                  <div className="bg-white p-5 rounded-2xl shadow-sm border border-gray-100">
+                    <p className="text-gray-500 text-xs font-bold uppercase tracking-wider mb-1">Item Sales Total (Pre-Tax)</p>
+                    <p className="text-2xl lg:text-3xl font-black text-blue-600">₹{totalItemsRevenue.toLocaleString('en-IN')}</p>
+                    <p className="text-[11px] text-gray-400 mt-1">Gross item value before discounts/GST</p>
+                  </div>
+                </div>
+
+                {/* Search + Export */}
+                <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+                  <div className="relative flex-1 max-w-md">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
+                    <input
+                      type="text"
+                      placeholder="Search dish name (e.g. Chapati, Red Bull, Water)..."
+                      value={itemSearch}
+                      onChange={(e) => setItemSearch(e.target.value)}
+                      className="w-full pl-9 pr-8 py-2 text-sm border border-gray-200 rounded-xl focus:outline-none focus:border-emerald-600"
+                    />
+                    {itemSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setItemSearch('')}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700"
+                      >
+                        <X size={14} />
+                      </button>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={exportItemSalesCSV}
+                    className="flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-xs font-bold transition shadow-xs"
+                  >
+                    <Download size={15} /> Export Item-Wise CSV
+                  </button>
+                </div>
+
+                {/* Item-Wise Quantity Table */}
+                <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="bg-gray-50 text-gray-500 text-sm border-b border-gray-100">
+                          <th className="p-4 font-bold w-16">#</th>
+                          <th className="p-4 font-bold">Dish / Item Name</th>
+                          <th className="p-4 font-bold text-right">Qty Sold</th>
+                          <th className="p-4 font-bold text-right">Bills</th>
+                          <th className="p-4 font-bold text-right">Unit Price (₹)</th>
+                          <th className="p-4 font-bold text-right">Total Sales (₹)</th>
+                        </tr>
+                      </thead>
+                      <tbody className="text-sm">
+                        {loading ? (
+                          <tr><td colSpan={6} className="p-8 text-center text-gray-400">Loading item sales...</td></tr>
+                        ) : filteredItemSales.length === 0 ? (
+                          <tr><td colSpan={6} className="p-8 text-center text-gray-400 font-medium">No items sold in this date range.</td></tr>
+                        ) : (
+                          filteredItemSales.map((item, idx) => (
+                            <tr key={item.name} className="border-b border-gray-50 hover:bg-gray-50 transition">
+                              <td className="p-4 font-mono text-gray-400 font-bold">{idx + 1}</td>
+                              <td className="p-4 font-bold text-gray-900">{item.name}</td>
+                              <td className="p-4 text-right">
+                                <span className="inline-block bg-emerald-100 text-emerald-800 font-mono font-black px-2.5 py-1 rounded-lg">
+                                  {item.qty}
+                                </span>
+                              </td>
+                              <td className="p-4 text-right font-mono text-gray-600">{item.bills}</td>
+                              <td className="p-4 text-right font-mono text-gray-600">₹{item.avgPrice}</td>
+                              <td className="p-4 text-right font-mono font-black text-gray-900">₹{item.revenue.toLocaleString('en-IN')}</td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            ) : (
+            <>
             {/* Petpooja-Style Monthly / Range Sales Chart */}
             {(filterMode === 'month' || (filterMode === 'range' && chartData.length > 1)) && (
               <div className="rounded-2xl bg-gradient-to-br from-[#062957] via-[#08346e] to-[#0b448d] p-5 sm:p-6 text-white shadow-lg mb-8">
@@ -883,6 +1053,8 @@ export default function SalesReport() {
                 </table>
               </div>
             </div>
+            </>
+            )}
           </>
         ) : (
           /* Z-Reports Audit Tab */
