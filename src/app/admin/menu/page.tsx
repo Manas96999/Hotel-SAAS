@@ -1,5 +1,4 @@
 "use client";
-import { DEFAULT_MENU_ITEMS } from "@/lib/defaultMenu";
 
 import React, { useState, useEffect } from "react";
 import toast from "react-hot-toast";
@@ -400,40 +399,6 @@ export default function MenuBuilder() {
               className="w-full sm:w-auto bg-amber-600 text-white px-4 py-2.5 sm:py-3 rounded-xl font-bold hover:bg-amber-700 transition active:scale-95 flex items-center justify-center gap-2 shadow-sm text-sm"
             >
               <Download size={17} /> Download Menu PDF
-            </button>
-            <button
-              onClick={async () => {
-                const byName = new Map(
-                  DEFAULT_MENU_ITEMS.map((d: any) => [String(d.name || "").trim().toLowerCase(), Number(d.price)])
-                );
-                const toUpdate = items.filter((it: any) => {
-                  const target = byName.get(String(it.name || "").trim().toLowerCase());
-                  return target !== undefined && Number(it.price) !== target;
-                });
-                if (toUpdate.length === 0) {
-                  toast.success("All prices are already up to date!");
-                  return;
-                }
-                const loadingId = toast.loading(`Updating ${toUpdate.length} dish prices...`);
-                let updated = 0;
-                for (const it of toUpdate) {
-                  const target = byName.get(String(it.name || "").trim().toLowerCase())!;
-                  try {
-                    const res = await fetch("/api/admin/menu", {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ action: "update", id: it.id, data: { price: target, base_price: target } }),
-                    });
-                    if (res.ok) updated++;
-                  } catch {}
-                }
-                toast.dismiss(loadingId);
-                toast.success(`Synced ${updated} dish prices!`);
-                fetchMenu();
-              }}
-              className="w-full sm:w-auto bg-emerald-600 text-white px-4 py-2.5 sm:py-3 rounded-xl font-bold hover:bg-emerald-700 transition active:scale-95 flex items-center justify-center gap-2 shadow-sm text-sm"
-            >
-              Sync Default Prices
             </button>
             <button 
               onClick={() => openAddModal()}
